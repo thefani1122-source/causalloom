@@ -1,0 +1,12 @@
+{
+  "schema": "causalloom.project.v1",
+  "sources": ["ctx.message.payload", "event.data.customerInput"],
+  "effects": [
+    { "callee": "ledger.persist", "kind": "database-write", "label": "persist-ledger-entry" },
+    { "callee": "jobs.publish", "kind": "queue-publish" }
+  ],
+  "invariants": [
+    { "id": "tenant-isolation", "statement": "Every read and write must be scoped to the authenticated tenant.", "severity": "critical" },
+    { "id": "payment-idempotency", "statement": "A provider event may create at most one ledger entry.", "severity": "high" }
+  ]
+}

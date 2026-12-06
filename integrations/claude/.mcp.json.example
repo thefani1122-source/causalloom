@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "causalloom": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/causalloom/src/cli.mjs",
+        "mcp",
+        "/absolute/path/to/target-repository"
+      ]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+# Merge this block into ~/.codex/config.toml.
+# Replace both absolute paths for your machine and target repository.
+[mcp_servers.causalloom]
+command = "node"
+args = [
+  "/absolute/path/to/causalloom/src/cli.mjs",
+  "mcp",
+  "/absolute/path/to/target-repository"
+]
+startup_timeout_sec = 20
