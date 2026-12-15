@@ -8,3 +8,5 @@ args = [
   "/absolute/path/to/target-repository"
 ]
 startup_timeout_sec = 20
+# The first engine call on a large repository builds the index (about 11 s for 2,400 TS files).
+tool_timeout_sec = 120

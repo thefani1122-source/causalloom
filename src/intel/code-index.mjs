@@ -125,8 +125,21 @@ export class CodeIndex {
       this.ts.importEdgeHashes.set(filePath, hash);
     }
     this.ts.importEdges = edges;
+    // Dependency part of each fingerprint: comment/whitespace-insensitive token hashes (reused by content hash).
+    const previousTokenHashes = previous?.ts.tokenHashes ?? new Map();
+    this.ts.tokenHashes = new Map();
+    const dependencyHashes = new Map();
+    for (const filePath of paths) {
+      const contentHash = hashes.get(filePath);
+      const tokenHash = previousTokenHashes.get(contentHash) ?? typescriptAdapter.dependencyHash(filePath, files[filePath]);
+      this.ts.tokenHashes.set(contentHash, tokenHash);
+      dependencyHashes.set(filePath, tokenHash);
+    }
     const salt = `${typescriptAdapter.id}@${typescriptAdapter.version}\0${this.ts.configHash}`;
-    const { fingerprints, components, largestComponent } = dependencyFingerprints(paths, edges, hashes, salt);
+    const dependencyGraph = dependencyFingerprints(paths, edges, dependencyHashes, salt);
+    // A file's own facts carry its line numbers, so its own content hash is part of its key.
+    const fingerprints = new Map(paths.map(filePath => [filePath, createHash('sha256').update(dependencyGraph.fingerprints.get(filePath)).update('\0').update(hashes.get(filePath)).digest('hex')]));
+    const { components, largestComponent } = dependencyGraph;
     this.ts.dependencyGraph = { components, largestComponent };
 
     const misses = [];

@@ -153,6 +153,13 @@ test('incremental rebuild re-extracts only changed files and their importers, an
     // store.ts changed; service.ts imports it, main.ts and the test import service.ts transitively.
     assert.equal(tsStats(second).extracted, 4);
     assert.equal(tsStats(second).fromMemory, 0);
+    // Comments and formatting in an imported file re-extract that file only (line numbers move); importers keep their facts.
+    const commented = { ...edited, 'src/lib/store.ts': `// storage backends\n${edited['src/lib/store.ts'].replace('export function makeStore', '/** factory */\nexport function   makeStore')}` };
+    const commentedIndex = await buildIndex(commented, { previous: second });
+    assert.equal(tsStats(commentedIndex).extracted, 1);
+    assert.equal(tsStats(commentedIndex).fromMemory, 3);
+    assert.equal(byName(commentedIndex, 'makeStore').startLine, byName(second, 'makeStore').startLine + 2, 'the edited file has current line numbers');
+    assert.equal(commentedIndex.callers(byName(commentedIndex, 'makeStore').id).total, 1, 'importer facts still resolve to the edited file');
     const unrelated = { ...edited, 'src/extra.ts': 'export const extra = 1;' };
     const third = await buildIndex(unrelated, { previous: second, cache: cache() });
     assert.equal(tsStats(third).extracted, 1);

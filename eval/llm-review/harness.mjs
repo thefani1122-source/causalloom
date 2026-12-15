@@ -12,6 +12,8 @@
  *
  *   {repo} {prompt_file} {prompt} {output_file} {mcp_config} {causalloom_cli} {condition}
  *
+ * Each is shell-quoted; append :raw (e.g. {repo:raw}) to insert the bare value.
+ *
  * {mcp_config} is a JSON file in the common `mcpServers` shape; it lists the
  * CausalLoom server for B and C and no servers for A. The template is also
  * responsible for enforcing what each condition may do (for example a tool
@@ -123,7 +125,8 @@ export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], ca
         await writeFile(mcpConfig, JSON.stringify({ mcpServers: condition === 'A' ? {} : { causalloom: { command: process.execPath, args: [CLI, 'mcp', root] } } }, null, 2));
         const values = { repo: root, prompt_file: promptFile, prompt, output_file: outputFile, mcp_config: mcpConfig, causalloom_cli: CLI, condition };
         const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
-        const command = agentCmd.replace(/\{(repo|prompt_file|prompt|output_file|mcp_config|causalloom_cli|condition)\}/g, (_, key) => quote(values[key]));
+        // {name} is shell-quoted; {name:raw} is inserted as is (for values embedded in other quoting, e.g. TOML).
+        const command = agentCmd.replace(/\{(repo|prompt_file|prompt|output_file|mcp_config|causalloom_cli|condition)(:raw)?\}/g, (_, key, raw) => raw ? String(values[key]) : quote(values[key]));
         const started = performance.now();
         const child = spawnSync('/bin/sh', ['-c', command], { cwd: root, encoding: 'utf8', timeout: timeoutSeconds * 1000, maxBuffer: 256 * 1024 * 1024 });
         const wallMs = Math.round(performance.now() - started);

@@ -11,6 +11,7 @@
  *   - Calls on values typed `any`/unknown stay `unresolved`.
  */
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { createProject, scriptKindFor } from '../parser.mjs';
 import {
@@ -512,6 +513,27 @@ export const typescriptAdapter = {
     'Global script declarations shared without imports are not tracked for incremental invalidation.'
   ],
   async available() { return { ok: true }; },
+
+  /**
+   * Hash of what other files can depend on: the token stream without comments
+   * and whitespace. Kept: triple-slash directives (they change the program)
+   * and, in JavaScript, JSDoc blocks (they can carry types). Used for the
+   * dependency part of fingerprints, so comment/formatting edits in a widely
+   * imported file do not invalidate every importer.
+   */
+  dependencyHash(filePath, content) {
+    const isJs = /\.(?:[cm]?jsx?)$/i.test(filePath);
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, /x$/i.test(filePath) ? ts.LanguageVariant.JSX : ts.LanguageVariant.Standard, content);
+    const hash = createHash('sha256');
+    for (let kind = scanner.scan(); kind !== ts.SyntaxKind.EndOfFileToken; kind = scanner.scan()) {
+      if (kind === ts.SyntaxKind.WhitespaceTrivia || kind === ts.SyntaxKind.NewLineTrivia) continue;
+      const text = scanner.getTokenText();
+      if (kind === ts.SyntaxKind.SingleLineCommentTrivia && !text.startsWith('///')) continue;
+      if (kind === ts.SyntaxKind.MultiLineCommentTrivia && !(isJs && text.startsWith('/**'))) continue;
+      hash.update(text).update('\u0000');
+    }
+    return hash.digest('hex');
+  },
 
   /** Syntactic, single-file extraction (no checker). Used for base revisions in diffs. */
   extractFile(filePath, content) {

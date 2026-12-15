@@ -1,10 +1,66 @@
 # CausalLoom
 
-**A causal evidence engine for agent-led code investigation.**
+**Code intelligence for LLM-assisted code review.**
 
-CausalLoom turns a TypeScript/JavaScript repository snapshot into a typed graph of source-backed behavior atoms: external inputs, bindings, parameters, calls, validation gates and state-changing effects. It then exposes candidate source-to-effect paths and a review plan that Codex, Claude Code or another agent can independently challenge.
+CausalLoom gives Claude Code, Codex or any other MCP client structured, evidence-labelled facts about a repository and a change:
 
-It is deliberately not a linter that claims to certify a repository. Its output is an evidence index and a set of hypotheses. The agent must inspect the source, test counterexamples, and reproduce any reported defect before calling it confirmed.
+- what changed, at symbol level;
+- what the change can affect;
+- which tests reach it;
+- what could not be determined.
+
+It also keeps its v0.4 engine, which extracts source-to-effect paths in TypeScript/JavaScript.
+
+It provides intelligence, not decisions. It has no approval, no gate, no pass/fail and no quality score. The reviewing model reads the evidence, checks it in the source, runs code when it can, and decides. Every relationship states how it was established (compiler, syntax, heuristic) and whether it is resolved. Anything dynamic or out of reach stays explicitly unresolved.
+
+## Code intelligence engine (v0.5)
+
+**Languages.**
+
+- **TypeScript/JavaScript** use the TypeScript compiler, so symbols, calls, references and the type hierarchy are semantic.
+- **Python and Rust** use Tree-sitter. They are syntactic: cross-file binding is heuristic, and type-dependent calls stay unresolved.
+
+The adapter contract reports what each language can and cannot establish.
+
+**Incremental index.**
+
+- Content- and dependency-aware fingerprints.
+- A disk cache outside the repository.
+- Cancellation, and safe recovery when a build is interrupted.
+- Monorepo package awareness.
+
+**Change analysis on Git.** Changed symbols are classified as added, removed, modified, interface-changed, formatting-only or moved. The analysis also reports API-surface and package-public changes, dependency changes, merge-base comparison, and review units for large pull requests.
+
+**Bounded impact.** Callers with the weakest resolution along each chain, implementations, subtypes, tests, entry points, and references left to removed symbols.
+
+**Context packets.** Five depths (symbol, direct, impact, investigation, architecture), each within a character budget, listing what was omitted and what is unknown.
+
+**Investigations.** Seven concerns: test coverage, API compatibility, error handling, side effects, idempotency, concurrency and data flow. Each returns evidence, open questions and what was not determined, never a verdict.
+
+**Reviewer bookkeeping.** Hypotheses take one of five statuses: candidate, supported-by-static-evidence, reproduced, disproven or inconclusive. The `reproduced` status requires runtime evidence the reviewer reports. Review coverage shows what has not been examined yet.
+
+**Interfaces.**
+
+- **MCP**: 11 tools, bounded and paginated, using handles. See [integrations/README.md](./integrations/README.md).
+- **CLI**: the same tool layer, as `causalloom overview|index|symbols|change|impact|context|investigate|tool`.
+
+```bash
+npx causalloom change ./repo --base origin/main            # change set, units, dependencies
+npx causalloom impact ./repo --base origin/main            # unchanged code the change can affect
+npx causalloom context ./repo --symbol charge --depth impact
+npx causalloom investigate ./repo concurrency --symbol Wallet.deposit
+node ./src/cli.mjs mcp ./repo                               # stdio MCP server
+```
+
+**Documentation.**
+
+- [docs/architecture.md](./docs/architecture.md): design, trade-offs and limits.
+- [docs/verification-2026-12-15.md](./docs/verification-2026-12-15.md): tests and benchmarks actually executed, with numbers.
+- [docs/roadmap.md](./docs/roadmap.md): what is not done.
+
+## Source-to-effect engine (v0.4)
+
+The rest of this README describes the v0.4 engine. It is unchanged and still available. It turns a TypeScript/JavaScript repository snapshot into a typed graph of source-backed behavior atoms: external inputs, bindings, parameters, calls, validation gates and state-changing effects. It then exposes candidate source-to-effect paths and a review plan that an agent can independently challenge. Its output is an evidence index and a set of hypotheses. The agent must inspect the source, test counterexamples, and reproduce any reported defect before calling it confirmed.
 
 ## What is different
 
@@ -205,12 +261,14 @@ A passing test suite is not a proof that untested paths are correct. A zero-find
 - Symlink entries are not recursively followed by the fallback walker.
 - The engine parses code but does not execute the target repository. Run user code only through the agent's own isolated test/sandbox workflow.
 - Review never writes to the target worktree.
-- The current semantic parser is TypeScript/JavaScript-family only. Other languages need their own language adapter before causal claims can be made for them.
+- Semantic analysis is TypeScript/JavaScript only. Python and Rust are analyzed syntactically, and their cross-file relations are labelled heuristic. Source-to-effect (taint) analysis is TypeScript/JavaScript only. Other languages are listed but not analyzed.
 
 ## Development
 
 ```bash
 npm test
+npm run bench -- --out bench-results /path/to/repo   # performance + retrieval benchmarks (see docs/verification-*.md)
+node eval/llm-review/harness.mjs --agent-cmd '<your agent command template>'   # A/B/C review evaluation
 node src/cli.mjs map .
 node src/cli.mjs review . "review the entire repository" --json
 ```

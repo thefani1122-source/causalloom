@@ -1,6 +1,36 @@
 # Engineering status and next research directions
 
-## Implemented in v0.2
+## Implemented in v0.5 (code-intelligence engine)
+
+See [architecture.md](./architecture.md) and the measurements in [verification-2026-12-15.md](./verification-2026-12-15.md).
+
+- Language-adapter contract with per-capability levels and stated limitations. TypeScript/JavaScript use the TypeScript compiler (semantic). Python and Rust use Tree-sitter (syntactic; cross-file binding is heuristic).
+- Symbol index with stable ids. Call, import and type-hierarchy relations carry a resolution state and an evidence class.
+- Incremental indexing with dependency-aware fingerprints, a disk cache outside the repository, stat-based snapshot reuse, cancellation, and recovery from interrupted builds through atomic writes and corrupt-entry tolerance.
+- Change analysis from Git:
+  - symbol-level classification (added, removed, modified, interface-changed, formatting-only, moved);
+  - API surface and package-public changes;
+  - dependency changes;
+  - review units;
+  - merge-base comparisons.
+- Bounded change impact: callers, implementations, subtypes, tests, entry points and dangling references.
+- Context packets at five depths, with budgets, omitted items and unknowns.
+- Concern-specific investigations: test coverage, API compatibility, error handling, side effects, idempotency, concurrency, data flow.
+- Reviewer hypotheses with status rules, and review coverage.
+- Eleven new MCP tools, plus CLI commands that share the same tool layer.
+- Benchmarks: performance, retrieval from real history, and an A/B/C LLM review harness. The harness was built and tested with a stub agent, but no model has been run with it yet.
+
+## Not done in v0.5 (next steps)
+
+- Run the A/B/C harness with real agents and models, with repetitions, and publish the results with model and date.
+- Semantic resolution for Python and Rust through pyright and rust-analyzer as optional external processes.
+- Go and Java adapters.
+- Make source-to-effect analysis incremental, so whole-repository data flow is feasible on large repositories. Today it runs scoped to a bounded neighbourhood.
+- Persist review coverage and hypotheses across server restarts.
+- Larger and more realistic review-evaluation cases taken from real regressions.
+
+## Earlier status (v0.2)
+
 
 - TypeScript Compiler API project model with in-memory source snapshots, path aliases and parse diagnostics.
 - Compiler-identity based local bindings, same-repository calls, call argument to callee parameter propagation, overload implementation resolution and nested callback capture.

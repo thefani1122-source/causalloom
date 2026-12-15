@@ -10,11 +10,29 @@ When the user asks to review code, use CausalLoom as a deterministic evidence in
 - A vague “review my code”: CausalLoom selects the current diff when changes exist; otherwise it selects the repository.
 - Test-only request: review the test surface separately from application code.
 
+## Code-intelligence tools (changes, impact, context)
+
+For a pull request, branch or working change, start with the engine tools. They describe the change and its reach; they do not judge it.
+
+1. `repository_overview`: see which languages are analyzed semantically (TypeScript/JavaScript) and which only syntactically (Python, Rust: their call relations are heuristic).
+2. `analyze_change` (`base`, optional `head`): get changed symbols classified as added/removed/modified/interface-changed/formatting-only/moved, API-surface and dependency changes, and review units with a suggested reading order. Keep the returned `changeSetId`.
+3. Work unit by unit: `get_context {unit, depth: "direct"}`, then `depth: "impact"` where callers or tests matter. Expand anything listed in `omitted` only if you need it.
+4. `change_impact` for unchanged callers, implementations, tests and references left to removed symbols.
+5. `investigate` with a specific concern (`api-compatibility`, `error-handling`, `concurrency`, `idempotency`, `side-effects`, `test-coverage`, `data-flow`) when a unit raises that question.
+6. `read_source` to confirm every location you rely on. Relations labelled `heuristic-inference` must be checked in the source before you use them; `unresolved` means unknown, not absent.
+7. `record_hypothesis` to keep track of suspected defects and their evidence: `candidate` → `supported-by-static-evidence` → `reproduced` (only after you ran something) or `disproven`/`inconclusive`.
+8. `review_coverage` before you finish, to see which units and changed symbols you have not examined and where the analysis was uncertain.
+
+## Source-to-effect candidates (TypeScript/JavaScript)
+
 Prefer the native CausalLoom MCP tools when connected. The server supports MCP 2026-07-28 stateless discovery as well as legacy initialize-based clients. Start with `review_repository` using the user's natural-language request; use `list_causal_candidates` to page through the selected surface; call `investigate_finding` for every candidate that may be reportable; then use `read_source_evidence` and `explain_function` to challenge exact paths and inspect connected callers/callees. The tools read from a snapshot ID and return exact evidence spans.
 
 If MCP is unavailable, run the CLI from the repository root:
 
 ```bash
+npx causalloom change . --base origin/main
+npx causalloom impact . --base origin/main
+npx causalloom context . --symbol <name-or-id> --depth impact
 npx causalloom review . "<the user's review request>" --json
 ```
 
