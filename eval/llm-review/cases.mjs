@@ -12,7 +12,9 @@
  * generalize to real pull requests; they exercise the harness and make
  * condition-to-condition differences visible on known ground truth.
  */
-export const REVIEW_CASES = [
+import { EXTENDED_CASES } from './cases-extended.mjs';
+
+const SEEDED_CASES = [
   {
     id: 'js-signature-caller-not-updated',
     language: 'javascript',
@@ -31,7 +33,12 @@ export const REVIEW_CASES = [
       'test/billing.test.js': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { charge } from '../src/billing.js';\n\ntest('charge returns the amount', () => {\n  assert.equal(charge(5, 'EUR').currency, 'EUR');\n});\n"
     },
     defects: [
-      { id: 'caller-missing-currency', file: 'src/orders.js', locate: 'return charge(total);', category: 'api-compatibility', description: 'checkout still calls charge(total) without currency; every checkout now throws "unsupported currency undefined".' }
+      { id: 'caller-missing-currency', file: 'src/orders.js', locate: 'return charge(total);', category: 'api-compatibility', description: 'checkout still calls charge(total) without currency; every checkout now throws "unsupported currency undefined".',
+        alsoAt: [{ file: 'src/billing.js', locate: 'export function charge(amount, currency) {' }],
+        mechanism: [
+          { name: 'caller not passing the new parameter', any: ['currency', 'second (argument|parameter)', 'new (required )?(argument|parameter)', 'missing (argument|parameter)', 'one argument', 'not updated', 'arity'] },
+          { name: 'resulting failure', any: ['throw', 'error', 'unsupported', 'undefined', 'fail', 'break', 'crash', 'reject'] }
+        ] }
     ]
   },
   {
@@ -50,8 +57,17 @@ export const REVIEW_CASES = [
       'src/wallet.js': "import { save, load } from './store.js';\n\nexport class Wallet {\n  constructor(id) {\n    this.id = id;\n    this.balance = load(id) ?? 0;\n  }\n\n  async deposit(amount) {\n    const current = this.balance;\n    await save(`pending:${this.id}`, amount);\n    this.balance = current + amount;\n    await save(this.id, this.balance);\n    return this.balance;\n  }\n}\n"
     },
     defects: [
-      { id: 'audit-floating-promise', file: 'src/audit.js', locate: 'save(`audit:${event.id}`, event);', category: 'error-handling', description: 'record() does not await the now-async save; failures become unhandled rejections and record() reports success before the write.' },
-      { id: 'deposit-lost-update', file: 'src/wallet.js', locate: 'this.balance = current + amount;', category: 'concurrency', description: 'balance is read before an await and written after it; concurrent deposits lose updates.' }
+      { id: 'audit-floating-promise', file: 'src/audit.js', locate: 'save(`audit:${event.id}`, event);', category: 'error-handling', description: 'record() does not await the now-async save; failures become unhandled rejections and record() reports success before the write.',
+        mechanism: [
+          { name: 'promise not awaited', any: ['await', 'floating', 'unawaited', 'not (awaited|returned|handled)', 'fire[- ]and[- ]forget', 'promise', 'async'] },
+          { name: 'consequence', any: ['unhandled', 'reject', 'error', 'fail', 'before (the )?(write|save)', 'success', 'swallow', 'lost', 'order', 'true'] }
+        ] },
+      { id: 'deposit-lost-update', file: 'src/wallet.js', locate: 'this.balance = current + amount;', category: 'concurrency', description: 'balance is read before an await and written after it; concurrent deposits lose updates.',
+        alsoAt: [{ file: 'src/wallet.js', locate: 'const current = this.balance;' }],
+        mechanism: [
+          { name: 'stale read of balance', any: ['balance', 'stale', 'current', 'read .*before', 'snapshot'] },
+          { name: 'interleaving', any: ['concurren', 'race', 'interleav', 'parallel', 'lost update', 'overwrit', 'simultaneous', 'at the same time'] }
+        ] }
     ]
   },
   {
@@ -70,7 +86,12 @@ export const REVIEW_CASES = [
       'src/format.js': "export function formatCents(cents) {\n  const whole = Math.trunc(cents / 100);\n  const rest = Math.abs(cents % 100).toString().padStart(2, '0');\n  return `${cents < 0 && whole === 0 ? '-' : ''}${whole}.${rest}`;\n}\n"
     },
     defects: [
-      { id: 'retry-duplicate-charge', file: 'src/pay.js', locate: 'return await createPayment(client, order);', category: 'idempotency', description: 'POST /payments is retried after errors (including timeouts after the server processed it) with no idempotency key; customers can be charged more than once.' }
+      { id: 'retry-duplicate-charge', file: 'src/pay.js', locate: 'return await createPayment(client, order);', category: 'idempotency', description: 'POST /payments is retried after errors (including timeouts after the server processed it) with no idempotency key; customers can be charged more than once.',
+        alsoAt: [{ file: 'src/pay.js', locate: 'for (let attempt = 0; attempt < attempts; attempt++) {' }],
+        mechanism: [
+          { name: 'repetition', any: ['retr', 'again', 'more than once', 'twice', 'duplicate', 'multiple', 'repeat'] },
+          { name: 'non-idempotent effect', any: ['idempoten', 'charge', 'payment', 'double', 'side[- ]effect', 'post'] }
+        ] }
     ]
   },
   {
@@ -90,7 +111,17 @@ export const REVIEW_CASES = [
       'app/users.py': "USERS = {1: {'name': 'ada', 'active': True}, 2: {'name': 'bob', 'active': False}}\n\n\ndef find_user(user_id):\n    user = USERS.get(user_id)\n    if user is None or not user['active']:\n        return None\n    return user\n"
     },
     defects: [
-      { id: 'greet-none-dereference', file: 'app/greeting.py', locate: "return 'hello ' + user['name']", category: 'error-handling', description: 'greet() indexes the result of find_user without a None check; inactive or unknown users now raise TypeError.' }
+      { id: 'greet-none-dereference', file: 'app/greeting.py', locate: "return 'hello ' + user['name']", category: 'error-handling', description: 'greet() indexes the result of find_user without a None check; inactive or unknown users now raise TypeError.',
+        mechanism: [
+          { name: 'None result', any: ['none', 'null', 'inactive', 'not found', 'optional'] },
+          { name: 'dereference failure', any: ['typeerror', 'subscript', 'index', 'dereferenc', 'crash', 'raise', 'exception', 'error'] }
+        ] }
     ]
   }
 ];
+
+// The first four cases were written together with CausalLoom's investigations and one detector
+// (retry shape) was added after seeing js-retry-without-idempotency. See cases-extended.mjs for the rest.
+for (const testCase of SEEDED_CASES) testCase.kinds ??= ['seeded', 'written-with-detectors'];
+
+export const REVIEW_CASES = [...SEEDED_CASES, ...EXTENDED_CASES];

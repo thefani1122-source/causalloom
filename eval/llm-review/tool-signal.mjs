@@ -24,7 +24,9 @@ import { REVIEW_CASES } from './cases.mjs';
 import { materializeCase } from './harness.mjs';
 
 const TOLERANCE = 3;
-const near = (item, defect) => item.file === defect.file && Number.isFinite(item.line) && item.line >= defect.startLine - TOLERANCE && item.line <= defect.endLine + TOLERANCE;
+// Near the defect's primary span or one of its accepted alternative locations (e.g. the root cause in another file).
+const near = (item, defect) => Number.isFinite(item.line) && [defect, ...(defect.alsoAtSpans ?? [])].some(span => item.file === span.file && item.line >= span.startLine - TOLERANCE && item.line <= span.endLine + TOLERANCE);
+const nearPrimary = (item, defect) => item.file === defect.file && Number.isFinite(item.line) && item.line >= defect.startLine - TOLERANCE && item.line <= defect.endLine + TOLERANCE;
 
 export async function toolSignal({ cases = REVIEW_CASES } = {}) {
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'tool-signal-'));
@@ -38,7 +40,7 @@ export async function toolSignal({ cases = REVIEW_CASES } = {}) {
       const located = []; // { source, file, line, claim }
       const impact = await call('change_impact', { changeSetId: change.changeSetId });
       const symbols = (await call('list_changes', { changeSetId: change.changeSetId, includeTests: false, limit: 200 })).items.filter(item => item.status !== 'formatting-only' && item.kind !== 'module');
-      for (const symbol of symbols.filter(item => item.status !== 'added')) {
+      for (const symbol of symbols.filter(item => item.status !== 'added' && item.status !== 'removed')) {
         const callers = await call('symbol_relations', { changeSetId: change.changeSetId, symbolId: symbol.id, relation: 'callers' });
         for (const site of callers.items ?? []) located.push({ source: 'symbol_relations:callers', file: site.file, line: site.line, claim: `calls ${symbol.name}` });
       }
@@ -51,11 +53,12 @@ export async function toolSignal({ cases = REVIEW_CASES } = {}) {
       }
       results.push({
         case: testCase.id,
+        kinds: testCase.kinds ?? [],
         changedSymbols: symbols.length,
         evidenceItems: perConcern, locatedItems: located.length,
         defects: defects.map(defect => {
           const hits = located.filter(item => near(item, defect));
-          return { id: defect.id, category: defect.category, surfaced: hits.length > 0, by: [...new Set(hits.map(hit => hit.source))], claims: [...new Set(hits.map(hit => hit.claim))].slice(0, 6) };
+          return { id: defect.id, category: defect.category, surfaced: hits.length > 0, atPrimaryLocation: hits.some(hit => nearPrimary(hit, defect)), by: [...new Set(hits.map(hit => hit.source))], claims: [...new Set(hits.map(hit => hit.claim))].slice(0, 6) };
         })
       });
     }
@@ -63,7 +66,15 @@ export async function toolSignal({ cases = REVIEW_CASES } = {}) {
     await rm(scratch, { recursive: true, force: true });
   }
   const all = results.flatMap(item => item.defects);
-  return { schema: 'causalloom.tool-signal.v1', tolerance: TOLERANCE, defects: all.length, surfaced: all.filter(item => item.surfaced).length, results };
+  const seeded = results.filter(item => item.kinds.includes('written-with-detectors')).flatMap(item => item.defects);
+  const later = results.filter(item => !item.kinds.includes('written-with-detectors')).flatMap(item => item.defects);
+  return {
+    schema: 'causalloom.tool-signal.v2', tolerance: TOLERANCE, defects: all.length, surfaced: all.filter(item => item.surfaced).length,
+    // The first cases were written alongside the detectors; the later ones were not, and no detector was changed for them.
+    writtenWithDetectors: { defects: seeded.length, surfaced: seeded.filter(item => item.surfaced).length },
+    writtenAfterDetectors: { defects: later.length, surfaced: later.filter(item => item.surfaced).length },
+    results
+  };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

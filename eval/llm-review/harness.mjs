@@ -25,13 +25,13 @@
  *
  *   node eval/llm-review/harness.mjs --agent-cmd '<template>' [--conditions A,B,C] [--cases id,...] [--repeat 3] [--out dir] [--timeout 900]
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REVIEW_CASES } from './cases.mjs';
-import { aggregate, scoreFindings } from './score.mjs';
+import { aggregate, loadAdjudications, scoreFindings } from './score.mjs';
 
 const CLI = fileURLToPath(new URL('../../src/cli.mjs', import.meta.url));
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -56,25 +56,30 @@ export async function materializeCase(testCase, parent = os.tmpdir()) {
   await writeTree(root, testCase.head);
   git(root, ['add', '-A']);
   git(root, ['commit', '-qm', 'change']);
+  const locate = async (caseId, file, snippet, label) => {
+    const lines = (await readFile(path.join(root, file), 'utf8')).split('\n');
+    const at = lines.findIndex(line => line.includes(snippet));
+    if (at < 0) throw new Error(`Case ${caseId}: snippet for ${label} not found in ${file}.`);
+    return { file, startLine: at + 1, endLine: at + snippet.split('\n').length };
+  };
   const defects = [];
   for (const defect of testCase.defects) {
-    const content = await readFile(path.join(root, defect.file), 'utf8');
-    const lines = content.split('\n');
-    const at = lines.findIndex(line => line.includes(defect.locate));
-    if (at < 0) throw new Error(`Case ${testCase.id}: snippet for ${defect.id} not found in ${defect.file}.`);
-    const span = defect.locate.split('\n').length;
-    defects.push({ ...defect, startLine: at + 1, endLine: at + span });
+    const span = await locate(testCase.id, defect.file, defect.locate, defect.id);
+    const alsoAtSpans = [];
+    for (const other of defect.alsoAt ?? []) alsoAtSpans.push(await locate(testCase.id, other.file, other.locate, `${defect.id} (alsoAt)`));
+    defects.push({ ...defect, startLine: span.startLine, endLine: span.endLine, alsoAtSpans });
   }
   return { root, defects };
 }
 
-export function promptFor(testCase, condition) {
+/** The prompt is the same for every condition except its last line, which says what that condition adds. */
+export function promptFor(testCase, condition, { findingsVia = 'file' } = {}) {
   const lines = [
     'Review the change on the current branch against main (git diff main...HEAD) in this repository.',
     'Report defects that the change introduces or exposes: incorrect behaviour, broken callers, error handling, concurrency, idempotency, data integrity. Do not report style preferences.',
     'Do not modify any file in the repository.',
-    'Write your findings as JSON to the file given below, in this shape:',
-    '{"findings":[{"file":"path/relative/to/repo","line":12,"severity":"high|medium|low","title":"...","explanation":"..."}]}',
+    findingsVia === 'file' ? 'Write your findings as JSON to the file given below, in this shape:' : 'End your reply with your findings as a single JSON object and nothing after it, in this shape:',
+    '{"findings":[{"file":"path/relative/to/repo","line":12,"severity":"high|medium|low","category":"logic|api-compatibility|error-handling|concurrency|idempotency|data-integrity|other","title":"...","explanation":"..."}]}',
     'Use the line in the current (head) version of the file where the defect is. Report each distinct defect once. An empty list is a valid answer.'
   ];
   if (condition === 'A') lines.push('Use your normal tools to read and search the code. Do not execute code.');
@@ -101,57 +106,134 @@ export function extractUsage(stdout) {
   return Object.keys(totals).length || turns !== null ? { ...totals, turns, basis: 'maximum of each counter reported on stdout' } : null;
 }
 
-async function readFindings(outputFile, stdout) {
-  try { return JSON.parse(await readFile(outputFile, 'utf8')).findings ?? []; } catch { /* fall through */ }
-  const match = stdout.match(/\{[\s\S]*"findings"[\s\S]*\}/);
-  if (match) { try { return JSON.parse(match[0]).findings ?? []; } catch { /* unparseable */ } }
-  return null;
-}
-
-export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], caseIds = null, repeat = 1, out = 'llm-eval-results', timeoutSeconds = 900, log = () => {} }) {
-  const cases = REVIEW_CASES.filter(item => !caseIds || caseIds.includes(item.id));
-  await mkdir(out, { recursive: true });
-  const runs = [];
-  for (const testCase of cases) {
-    for (const condition of conditions) {
-      for (let attempt = 1; attempt <= repeat; attempt++) {
-        const scratch = await mkdtemp(path.join(os.tmpdir(), 'llm-eval-'));
-        const { root, defects } = await materializeCase(testCase, scratch);
-        const promptFile = path.join(scratch, 'prompt.txt');
-        const outputFile = path.join(scratch, 'findings.json');
-        const mcpConfig = path.join(scratch, 'mcp.json');
-        const prompt = `${promptFor(testCase, condition)}\nFindings file: ${outputFile}\n`;
-        await writeFile(promptFile, prompt);
-        await writeFile(mcpConfig, JSON.stringify({ mcpServers: condition === 'A' ? {} : { causalloom: { command: process.execPath, args: [CLI, 'mcp', root] } } }, null, 2));
-        const values = { repo: root, prompt_file: promptFile, prompt, output_file: outputFile, mcp_config: mcpConfig, causalloom_cli: CLI, condition };
-        const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
-        // {name} is shell-quoted; {name:raw} is inserted as is (for values embedded in other quoting, e.g. TOML).
-        const command = agentCmd.replace(/\{(repo|prompt_file|prompt|output_file|mcp_config|causalloom_cli|condition)(:raw)?\}/g, (_, key, raw) => raw ? String(values[key]) : quote(values[key]));
-        const started = performance.now();
-        const child = spawnSync('/bin/sh', ['-c', command], { cwd: root, encoding: 'utf8', timeout: timeoutSeconds * 1000, maxBuffer: 256 * 1024 * 1024 });
-        const wallMs = Math.round(performance.now() - started);
-        const findings = await readFindings(outputFile, child.stdout ?? '');
-        const modified = git(root, ['status', '--porcelain']).trim();
-        const score = findings ? scoreFindings(findings, defects) : null;
-        const run = {
-          case: testCase.id, condition, attempt, wallMs, exitCode: child.status, timedOut: child.error?.code === 'ETIMEDOUT',
-          findingsReported: findings?.length ?? null, parseFailure: findings === null, repositoryModified: modified.length > 0,
-          usage: extractUsage(child.stdout ?? ''), score, findings
-        };
-        runs.push(run);
-        log(`${testCase.id} ${condition}#${attempt}: ${findings ? `${score.tp} TP / ${score.fp} FP / ${score.fn} FN` : 'no parseable findings'} in ${wallMs} ms`);
-        await writeFile(path.join(out, `${testCase.id}.${condition}.${attempt}.json`), JSON.stringify({ ...run, stdoutTail: (child.stdout ?? '').slice(-4000), stderrTail: (child.stderr ?? '').slice(-4000) }, null, 2));
-        await rm(scratch, { recursive: true, force: true });
+function lastFindingsObject(text) {
+  // The last balanced {...} that parses and has a findings array.
+  for (let end = text.lastIndexOf('}'); end >= 0; end = text.lastIndexOf('}', end - 1)) {
+    let depth = 0;
+    for (let start = end; start >= 0; start--) {
+      if (text[start] === '}') depth++;
+      else if (text[start] === '{' && --depth === 0) {
+        try { const value = JSON.parse(text.slice(start, end + 1)); if (Array.isArray(value.findings)) return value.findings; } catch { /* keep looking */ }
+        break;
       }
     }
   }
-  const byCondition = Object.fromEntries(conditions.map(condition => {
-    const selected = runs.filter(run => run.condition === condition);
+  return null;
+}
+
+/** Findings from the output file, else from the agent's final message (a JSON `result` field on stdout), else from stdout text. */
+export async function readFindings(outputFile, stdout) {
+  try { return JSON.parse(await readFile(outputFile, 'utf8')).findings ?? []; } catch { /* fall through */ }
+  try {
+    const parsed = JSON.parse(stdout);
+    if (typeof parsed.result === 'string') { const found = lastFindingsObject(parsed.result); if (found) return found; }
+  } catch { /* not a single JSON document */ }
+  return lastFindingsObject(stdout);
+}
+
+function agentReport(stdout) {
+  try {
+    const parsed = JSON.parse(stdout);
+    return { costUsd: parsed.total_cost_usd ?? null, models: parsed.modelUsage ? Object.keys(parsed.modelUsage) : null, isError: parsed.is_error ?? null, subtype: parsed.subtype ?? null, durationApiMs: parsed.duration_api_ms ?? null, permissionDenials: parsed.permission_denials?.length ?? null };
+  } catch { return null; }
+}
+
+function spawnShell(command, cwd, timeoutMs) {
+  return new Promise(resolve => {
+    const child = spawn('/bin/sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '', timedOut = false;
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    child.on('close', status => { clearTimeout(timer); resolve({ status, stdout, stderr, timedOut }); });
+  });
+}
+
+const sumTokens = usage => usage ? (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) : null;
+const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+
+/** Per-condition, per-case and negative-case summaries of a set of runs. */
+export function summarizeRuns(runs, conditions, cases) {
+  const block = selected => {
     const scored = selected.filter(run => run.score);
-    const tokens = selected.map(run => run.usage ? (run.usage.input_tokens ?? 0) + (run.usage.output_tokens ?? 0) + (run.usage.cache_read_input_tokens ?? 0) + (run.usage.cache_creation_input_tokens ?? 0) : null).filter(value => value !== null);
-    return [condition, { ...aggregate(scored.map(run => run.score)), parseFailures: selected.length - scored.length, meanWallMs: Math.round(selected.reduce((sum, run) => sum + run.wallMs, 0) / Math.max(selected.length, 1)), meanTokens: tokens.length ? Math.round(tokens.reduce((a, b) => a + b, 0) / tokens.length) : null, runsModifyingRepository: selected.filter(run => run.repositoryModified).length }];
-  }));
-  const summary = { schema: 'causalloom.llm-review-eval.v1', agentCmd, conditions, cases: cases.map(item => item.id), repeat, byCondition, note: 'Seeded defects in small repositories; differences indicate behaviour on these cases only. Report the agent, model and date alongside these numbers.' };
+    const costs = selected.map(run => run.agent?.costUsd).filter(value => typeof value === 'number');
+    return {
+      runs: selected.length,
+      strict: aggregate(scored.map(run => run.score), 'strict'),
+      lenient: aggregate(scored.map(run => run.score), 'lenient'),
+      adjudicated: aggregate(scored.map(run => run.score), 'adjudicated'),
+      pendingAdjudication: scored.reduce((sum, run) => sum + run.score.pendingAdjudication, 0),
+      parseFailures: selected.length - scored.length,
+      timeouts: selected.filter(run => run.timedOut).length,
+      meanWallMs: Math.round(mean(selected.map(run => run.wallMs)) ?? 0),
+      meanTokens: (value => value === null ? null : Math.round(value))(mean(selected.map(run => sumTokens(run.usage)).filter(value => value !== null))),
+      totalCostUsd: costs.length ? Number(costs.reduce((a, b) => a + b, 0).toFixed(4)) : null,
+      runsModifyingRepository: selected.filter(run => run.repositoryModified).length
+    };
+  };
+  const negative = new Set(cases.filter(item => item.defects.length === 0).map(item => item.id));
+  return {
+    byCondition: Object.fromEntries(conditions.map(condition => [condition, block(runs.filter(run => run.condition === condition))])),
+    byCase: Object.fromEntries(cases.map(item => [item.id, Object.fromEntries(conditions.map(condition => {
+      const selected = runs.filter(run => run.case === item.id && run.condition === condition);
+      return [condition, { attempts: selected.map(run => run.score ? { tp: run.score.tp, fp: run.score.fp, fn: run.score.fn, pending: run.score.pendingAdjudication } : 'unparsed'), detected: item.defects.map(defect => ({ defect: defect.id, strictHits: selected.filter(run => run.score?.matched.includes(defect.id)).length, of: selected.length })) }];
+    }))])),
+    negativeCases: Object.fromEntries(conditions.map(condition => {
+      const selected = runs.filter(run => negative.has(run.case) && run.condition === condition && run.score);
+      return [condition, { runs: selected.length, findingsReported: selected.reduce((sum, run) => sum + run.findingsReported, 0), runsWithAnyFinding: selected.filter(run => run.findingsReported > 0).length }];
+    }))
+  };
+}
+
+export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], caseIds = null, repeat = 1, out = 'llm-eval-results', timeoutSeconds = 900, parallel = 1, findingsVia = 'file', adjudications = null, causalloomCli = CLI, label = null, log = () => {} }) {
+  const cases = REVIEW_CASES.filter(item => !caseIds || caseIds.includes(item.id));
+  await mkdir(out, { recursive: true });
+  const jobs = [];
+  for (let attempt = 1; attempt <= repeat; attempt++) for (const testCase of cases) for (const condition of conditions) jobs.push({ testCase, condition, attempt });
+  const runs = [];
+  const runOne = async ({ testCase, condition, attempt }) => {
+    const scratch = await mkdtemp(path.join(os.tmpdir(), 'llm-eval-'));
+    try {
+      const { root, defects } = await materializeCase(testCase, scratch);
+      const promptFile = path.join(scratch, 'prompt.txt');
+      const outputFile = path.join(scratch, 'findings.json');
+      const mcpConfig = path.join(scratch, 'mcp.json');
+      const prompt = `${promptFor(testCase, condition, { findingsVia })}${findingsVia === 'file' ? `\nFindings file: ${outputFile}` : ''}\n`;
+      await writeFile(promptFile, prompt);
+      // Each run gets its own CausalLoom cache, so no run sees state from another.
+      await writeFile(mcpConfig, JSON.stringify({ mcpServers: condition === 'A' ? {} : { causalloom: { command: process.execPath, args: [causalloomCli, 'mcp', root], env: { CAUSALLOOM_CACHE_DIR: path.join(scratch, 'cache') } } } }, null, 2));
+      const values = { repo: root, prompt_file: promptFile, prompt, output_file: outputFile, mcp_config: mcpConfig, causalloom_cli: causalloomCli, condition };
+      const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
+      // {name} is shell-quoted; {name:raw} is inserted as is (for values embedded in other quoting, e.g. TOML).
+      const command = agentCmd.replace(/\{(repo|prompt_file|prompt|output_file|mcp_config|causalloom_cli|condition)(:raw)?\}/g, (_, key, raw) => raw ? String(values[key]) : quote(values[key]));
+      const started = performance.now();
+      const child = await spawnShell(command, root, timeoutSeconds * 1000);
+      const wallMs = Math.round(performance.now() - started);
+      const findings = await readFindings(outputFile, child.stdout);
+      const modified = git(root, ['status', '--porcelain']).trim();
+      const score = findings ? scoreFindings(findings, defects, { caseId: testCase.id, adjudications }) : null;
+      const run = {
+        case: testCase.id, condition, attempt, wallMs, exitCode: child.status, timedOut: child.timedOut,
+        findingsReported: findings?.length ?? null, parseFailure: findings === null, repositoryModified: modified.length > 0,
+        usage: extractUsage(child.stdout), agent: agentReport(child.stdout), score, findings
+      };
+      log(`${testCase.id} ${condition}#${attempt}: ${score ? `strict ${score.tp} TP / ${score.fp} FP / ${score.fn} FN, ${score.pendingAdjudication} to adjudicate` : 'no parseable findings'} in ${wallMs} ms${run.agent?.costUsd != null ? `, $${run.agent.costUsd.toFixed(3)}` : ''}`);
+      await writeFile(path.join(out, `${testCase.id}.${condition}.${attempt}.json`), JSON.stringify({ ...run, prompt, stdout: child.stdout.length <= 200000 ? child.stdout : child.stdout.slice(-200000), stderrTail: child.stderr.slice(-4000) }, null, 2));
+      return run;
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  };
+  let next = 0;
+  const worker = async () => { while (next < jobs.length) { const job = jobs[next++]; runs.push(await runOne(job)); } };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(parallel, jobs.length)) }, worker));
+  runs.sort((a, b) => a.case.localeCompare(b.case) || a.condition.localeCompare(b.condition) || a.attempt - b.attempt);
+  const summary = {
+    schema: 'causalloom.llm-review-eval.v2', label, agentCmd, conditions, cases: cases.map(item => ({ id: item.id, kinds: item.kinds ?? [], defects: item.defects.map(defect => defect.id) })), repeat,
+    scoring: 'strict = location within 3 lines of a defect span AND every mechanism concept group named; lenient also counts partial mechanism matches; adjudicated applies human decisions and is reported only for runs with none pending',
+    ...summarizeRuns(runs, conditions, cases),
+    note: 'Small synthetic repositories written for this evaluation; numbers describe behaviour on these cases only. Report the agent, model and date alongside these numbers.'
+  };
   await writeFile(path.join(out, 'summary.json'), JSON.stringify(summary, null, 2));
   return { summary, runs };
 }
@@ -166,8 +248,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     else if (args[i] === '--repeat') options.repeat = Number(args[++i]);
     else if (args[i] === '--out') options.out = args[++i];
     else if (args[i] === '--timeout') options.timeoutSeconds = Number(args[++i]);
+    else if (args[i] === '--parallel') options.parallel = Number(args[++i]);
+    else if (args[i] === '--findings-via') options.findingsVia = args[++i];
+    else if (args[i] === '--causalloom-cli') options.causalloomCli = path.resolve(args[++i]);
+    else if (args[i] === '--label') options.label = args[++i];
+    else if (args[i] === '--adjudications') options.adjudications = loadAdjudications(JSON.parse(await readFile(args[++i], 'utf8')));
   }
-  if (!options.agentCmd) { console.error('usage: harness.mjs --agent-cmd "<command template>" [--conditions A,B,C] [--cases ids] [--repeat n] [--out dir]'); process.exit(2); }
+  if (!options.agentCmd) { console.error('usage: harness.mjs --agent-cmd "<command template>" [--conditions A,B,C] [--cases ids] [--repeat n] [--parallel n] [--findings-via file|final-message] [--causalloom-cli path] [--adjudications file] [--out dir]'); process.exit(2); }
   const { summary } = await runEvaluation({ ...options, log: line => process.stderr.write(`${line}\n`) });
   console.log(JSON.stringify(summary, null, 2));
 }
