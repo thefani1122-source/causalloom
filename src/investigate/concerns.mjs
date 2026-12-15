@@ -37,6 +37,28 @@ const RETRY_RE = /(?:retry|retries|backoff|attempts?|redeliver|requeue|nack|with
 /** Declared asynchronous: `async`, or a TypeScript return annotation of Promise/PromiseLike. */
 const returnsPromise = symbol => !!symbol && (symbol.async || /\)\s*:\s*(?:Promise|PromiseLike)\s*</.test(symbol.signature ?? ''));
 
+/**
+ * Every evidence item has a kind, so directly observed syntax is never mixed up with an
+ * inferred bug risk:
+ * - observation: source text or syntax at the cited span (evidence: observed-source-fact);
+ * - relation: a compiler- or binding-derived relationship (static-derived, or heuristic for
+ *   syntactic languages);
+ * - pattern: a name or text pattern match whose meaning is a guess (heuristic-inference);
+ * - risk: an inferred possibility of a bug, built from the items above. It is never observed;
+ *   `assumes` lists what would have to be true and was not established, `wouldRefute` what
+ *   would rule it out.
+ */
+export const EVIDENCE_KIND = Object.freeze({ OBSERVATION: 'observation', RELATION: 'relation', PATTERN: 'pattern', RISK: 'risk' });
+const KINDS = new Set(Object.values(EVIDENCE_KIND));
+const DEFAULT_KIND = { [EVIDENCE.OBSERVED]: EVIDENCE_KIND.OBSERVATION, [EVIDENCE.STATIC]: EVIDENCE_KIND.RELATION, [EVIDENCE.HEURISTIC]: EVIDENCE_KIND.PATTERN };
+const KIND_LEGEND = {
+  observation: 'source text or syntax at the cited lines; checkable by reading them',
+  relation: 'a relationship derived by the compiler or by bindings (see each item\'s evidence and resolution)',
+  pattern: 'a name or text pattern match; its meaning is a guess',
+  risk: 'an inferred possibility of a bug, not an observation; see assumes and wouldRefute'
+};
+const countKinds = items => items.reduce((counts, item) => ({ ...counts, [item.kind]: (counts[item.kind] ?? 0) + 1 }), {});
+
 function classifyEffect(call) {
   const member = call.member ?? '';
   const receiver = call.receiver ?? '';
@@ -202,7 +224,11 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
   const evidence = [];
   const openQuestions = [];
   const notDetermined = [];
-  const add = item => { if (evidence.length < limit) evidence.push(item); };
+  const add = item => {
+    if (evidence.length >= limit) return;
+    if (item.kind !== undefined && !KINDS.has(item.kind)) throw new Error(`evidence item kind ${item.kind} is not an evidence kind`);
+    evidence.push({ ...item, kind: item.kind ?? DEFAULT_KIND[item.evidence] ?? EVIDENCE_KIND.PATTERN });
+  };
   const contents = index.snapshot.contents;
 
   if (concern === 'test-coverage') {
@@ -225,7 +251,7 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
       if (changed?.old || changed?.new) add({ claim: `${symbol.qualifiedName}: ${changed.status} (${changed.changes.join(', ')})`, evidence: EVIDENCE.OBSERVED, old: changed.old ? { signature: changed.old.signature, params: changed.old.params, exported: changed.old.exported } : null, new: changed.new ? { signature: changed.new.signature, params: changed.new.params, exported: changed.new.exported } : null, packagePublic: changed.packagePublic });
       if (changed?.status === 'removed') {
         const impact = await env.engine.impact(index, changeSet, [changed], {});
-        for (const dangling of impact.danglingReferences) add({ claim: `Reference to removed ${changed.qualifiedName} still present`, evidence: dangling.evidence, file: dangling.file, line: dangling.line, kind: dangling.kind });
+        for (const dangling of impact.danglingReferences) add({ claim: `Reference to removed ${changed.qualifiedName} still present`, evidence: dangling.evidence, file: dangling.file, line: dangling.line, referenceKind: dangling.kind });
         continue;
       }
       const params = index.symbols.get(symbol.id)?.params;
@@ -296,6 +322,7 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
       };
       for (const symbol of symbols) scan(symbol, 'target');
       // Effects reached from a call in a retry-shaped loop inside the target can happen more than once per invocation.
+      const retryRisks = [];
       for (const symbol of symbols) {
         const parsed = tsFunction(index, symbol);
         if (!parsed) { if (!['typescript', 'javascript'].includes(symbol.language)) notDetermined.push(`Retry-loop shapes in ${symbol.qualifiedName} (${symbol.language}) are not analyzed.`); continue; }
@@ -308,13 +335,24 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
           const direct = calls.map(call => classifyEffect(call)).find(Boolean);
           const reached = calls.filter(call => call.to).flatMap(call => effectSitesReachable(index, [call.to], { maxDepth: 2, limit: 5 }));
           if (!direct && !reached.length) continue;
-          add({
-            claim: `${item.callee}(…) is inside a try block within a loop (line ${item.loopLine}), so it can run more than once per call of ${symbol.qualifiedName}; it ${direct ? `is a ${direct} call` : `reaches ${reached.map(site => `${site.effect} call ${site.call} (${site.file}:${site.line})`).slice(0, 3).join(', ')}`}`,
-            evidence: EVIDENCE.HEURISTIC, file: symbol.file, line: item.line, loopLine: item.loopLine, catchLine: item.catchLine,
-            basis: 'loop and try structure from the syntax tree; effect from call resolution and name patterns (heuristic)',
-            code: numberedLines(contents[symbol.file], item.loopLine, Math.min(item.loopLine + 12, symbol.endLine))
-          });
+          const where = { file: symbol.file, line: item.line };
+          add({ kind: EVIDENCE_KIND.OBSERVATION, claim: `${item.callee}(…) on line ${item.line} is inside a try block (catch on line ${item.catchLine}) within a loop that starts on line ${item.loopLine}`,
+            evidence: EVIDENCE.OBSERVED, ...where, loopLine: item.loopLine, catchLine: item.catchLine, basis: 'syntax tree',
+            code: numberedLines(contents[symbol.file], item.loopLine, Math.min(item.loopLine + 12, symbol.endLine)) });
+          add({ kind: EVIDENCE_KIND.PATTERN, claim: direct ? `${item.callee} is classified as a ${direct} call by its name` : `${item.callee} reaches ${reached.map(site => `${site.effect} call ${site.call} (${site.file}:${site.line})`).slice(0, 3).join(', ')}`,
+            evidence: EVIDENCE.HEURISTIC, ...where, basis: direct ? 'method/receiver name pattern' : 'resolved call chain (static) to a call classified by name pattern (heuristic)',
+            reached: reached.slice(0, 3).map(site => ({ effect: site.effect, call: site.call, file: site.file, line: site.line, resolution: site.resolution })) });
+          retryRisks.push({ symbol, item, where });
         }
+      }
+      // Risks are stated after the scan for markers, so the assumption can say whether one was seen.
+      for (const { symbol, item, where } of retryRisks) {
+        const markerSeen = evidence.some(entry => entry.claim === 'Idempotency/uniqueness marker');
+        add({ kind: EVIDENCE_KIND.RISK, claim: `${item.callee}(…) can run more than once per call of ${symbol.qualifiedName}; if its effect is not idempotent, a retry after an attempt that failed after the effect took place repeats the effect`,
+          evidence: EVIDENCE.HEURISTIC, ...where, basedOn: ['the try-in-loop observation', 'the effect classification'],
+          assumes: ['An attempt can fail after its effect took place (for example a timeout after the remote side processed the request).',
+            markerSeen ? 'The idempotency/uniqueness marker listed here does not cover this effect (not checked).' : 'Nothing downstream de-duplicates the repeated effect. No idempotency/uniqueness marker was found in the scanned code, which is not proof that none exists.'],
+          wouldRefute: ['An idempotency key or uniqueness constraint that covers this effect.', 'The loop exits on errors that can follow a completed effect.'] });
       }
       for (const site of sites) scan(index.enclosingSymbol(site.file, site.line), 'effect site');
       const { nodes } = index.transitiveCallers(symbols.map(symbol => symbol.id), { maxDepth: 3, maxNodes: 200 });
@@ -338,11 +376,17 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
       const parsed = tsFunction(index, symbol);
       if (!parsed) { notDetermined.push(`Shared-state analysis of ${symbol.qualifiedName} (${symbol.language}) is not supported.`); continue; }
       for (const item of readAwaitWrite(parsed.sourceFile, parsed.node)) {
-        add({ claim: `Read of ${item.key} (line ${item.readLine}) is separated from its write (line ${item.writeLine}) by an await (line ${item.awaitLine}); concurrent invocations can interleave there`, evidence: EVIDENCE.OBSERVED, file: symbol.file, line: item.readLine, code: numberedLines(contents[symbol.file], item.readLine, item.writeLine).split('\n').slice(0, 25).join('\n') });
+        const where = { file: symbol.file, line: item.readLine };
+        add({ kind: EVIDENCE_KIND.OBSERVATION, claim: `Read of ${item.key} (line ${item.readLine}) is separated from its write (line ${item.writeLine}) by an await (line ${item.awaitLine})`, evidence: EVIDENCE.OBSERVED, ...where,
+          lines: { read: item.readLine, await: item.awaitLine, write: item.writeLine }, basis: 'syntax tree', code: numberedLines(contents[symbol.file], item.readLine, item.writeLine).split('\n').slice(0, 25).join('\n') });
+        add({ kind: EVIDENCE_KIND.RISK, claim: `Possible lost update of ${item.key}: if two calls of ${symbol.qualifiedName} interleave at the await on line ${item.awaitLine}, one write can overwrite the other`, evidence: EVIDENCE.HEURISTIC, ...where,
+          basedOn: ['the read/await/write observation'],
+          assumes: [`${symbol.qualifiedName} can be invoked concurrently on the same object (not established by static analysis).`, `${item.key} is shared between those invocations.`],
+          wouldRefute: ['A lock, queue or single-flight around the calls.', 'Callers that serialize invocations.'] });
       }
     }
     const impact = await env.engine.impact(index, changeSet, symbols.map(symbol => changedById.get(symbol.id) ?? { id: symbol.id }), { maxDepth: 4, limit: 5 });
-    for (const entry of impact.entryPoints.items.slice(0, 10)) add({ claim: 'Entry point from which the target is reachable; whether it can run concurrently depends on how it is invoked', evidence: entry.evidence, file: entry.file, line: entry.lines[0], name: entry.qualifiedName, kind: entry.kind, detail: entry.detail, depth: entry.depth });
+    for (const entry of impact.entryPoints.items.slice(0, 10)) add({ kind: EVIDENCE_KIND.RELATION, claim: 'Entry point from which the target is reachable; whether it can run concurrently depends on how it is invoked', evidence: entry.evidence, file: entry.file, line: entry.lines[0], name: entry.qualifiedName, entryKind: entry.kind, detail: entry.detail, depth: entry.depth });
     openQuestions.push('Can two invocations run concurrently for the same entity (parallel requests, multiple workers, re-entrant events)?', 'Is the check-then-act sequence protected by a lock, a transaction with the right isolation level, or a database constraint?');
     notDetermined.push('Locks, isolation levels and single-flight guarantees provided by infrastructure.', 'Shared state reached through module singletons or external stores (only this.x state inside the target is scanned).');
   }
@@ -354,16 +398,16 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
     const inSpan = item => item && spans.some(span => span.file === item.file && item.startLine >= span.start && item.startLine <= span.end);
     for (const finding of analysis.findings) {
       if (!(inSpan(finding.source) || inSpan(finding.sink) || finding.path.some(step => inSpan(step.evidence)))) continue;
-      add({ claim: finding.title, evidence: EVIDENCE.HEURISTIC, findingId: finding.id, statusDetail: finding.statusDetail, effect: finding.effect, source: { file: finding.source.file, line: finding.source.startLine, excerpt: finding.source.excerpt }, sink: { file: finding.sink.file, line: finding.sink.startLine, excerpt: finding.sink.excerpt }, steps: finding.path.length, gates: finding.gates.length });
+      add({ kind: EVIDENCE_KIND.RISK, claim: finding.title, evidence: EVIDENCE.HEURISTIC, assumes: ['The source is attacker- or user-controlled and the recognized gates are the only checks (pattern-based).'], findingId: finding.id, statusDetail: finding.statusDetail, effect: finding.effect, source: { file: finding.source.file, line: finding.source.startLine, excerpt: finding.source.excerpt }, sink: { file: finding.sink.file, line: finding.sink.startLine, excerpt: finding.sink.excerpt }, steps: finding.path.length, gates: finding.gates.length });
     }
     if (!evidence.length) add({ claim: 'No source-to-effect candidate passes through the targets', evidence: EVIDENCE.HEURISTIC });
     notDetermined.push('Taint sources are recognized for request/event shapes and configured selectors only; other untrusted inputs are not modeled.', 'Data-flow analysis covers TypeScript/JavaScript only.');
   }
 
   return {
-    schema: 'causalloom.investigation.v2', concern, snapshot: index.snapshot.id,
+    schema: 'causalloom.investigation.v3', concern, snapshot: index.snapshot.id,
     targets: [...symbols.map(symbol => index.brief(symbol.id)), ...removed.map(symbol => ({ id: symbol.id, qualifiedName: symbol.qualifiedName, status: 'removed', file: symbol.file }))],
-    evidence, truncated: evidence.length >= limit, openQuestions, notDetermined,
+    evidence, byKind: countKinds(evidence), kinds: KIND_LEGEND, truncated: evidence.length >= limit, openQuestions, notDetermined,
     verdict: 'none — this is evidence for the reviewer to weigh, not a conclusion'
   };
 }

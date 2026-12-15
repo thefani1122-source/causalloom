@@ -69,7 +69,7 @@ export const INTEL_TOOLS = [
   },
   {
     name: 'investigate',
-    description: `Gather evidence for one review question about symbols or a unit: ${CONCERNS.join(', ')}. Returns labelled evidence, open questions and what could not be determined. Never a verdict.`,
+    description: `Gather evidence for one review question about symbols or a unit: ${CONCERNS.join(', ')}. Returns labelled evidence, open questions and what could not be determined. Never a verdict. Each item has a kind: observation (syntax at the cited lines), relation (compiler/binding-derived), pattern (name match, a guess) or risk (inferred, never observed; see its assumes and wouldRefute).`,
     inputSchema: object({ concern: { type: 'string', enum: CONCERNS, description: 'Question to investigate.' }, symbolIds: ids('Symbol ids.', 20), unit: str('Review unit id (its changed symbols are used).', 20), limit: int('Maximum evidence items (default 40).', 1, 120), ...changeSetArg }, ['concern'])
   },
   {

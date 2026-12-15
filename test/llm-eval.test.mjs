@@ -117,7 +117,7 @@ test('engine tools surface located evidence at each seeded defect (tool-only sig
   assert.ok(byId['caller-missing-currency'].claims.some(claim => /passes 1 argument/.test(claim)));
   assert.ok(byId['audit-floating-promise'].claims.some(claim => /does not await/.test(claim)));
   assert.ok(byId['deposit-lost-update'].claims.some(claim => /separated from its write/.test(claim)));
-  assert.ok(byId['retry-duplicate-charge'].claims.some(claim => /inside a try block within a loop/.test(claim)));
+  assert.ok(byId['retry-duplicate-charge'].claims.some(claim => /inside a try block .*within a loop/.test(claim)));
   assert.ok(byId['retry-duplicate-charge'].claims.includes('catch clause: handles-and-continues'), '`lastError = error` is not classified as logging');
   // The Python case is only located through its call site: there is no None/type analysis for Python.
   assert.deepEqual(byId['greet-none-dereference'].by, ['symbol_relations:callers']);

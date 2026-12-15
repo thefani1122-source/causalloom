@@ -208,7 +208,14 @@ The seven stages from the design brief map onto tools as follows.
 6. **Focused investigation**: `investigate` with one of `test-coverage`,
    `api-compatibility`, `error-handling`, `side-effects`, `idempotency`,
    `concurrency`, `data-flow`. It returns labelled evidence, open questions and
-   `notDetermined`. The `verdict` field always says there is none.
+   `notDetermined`. The `verdict` field always says there is none. Every evidence
+   item has a `kind`: `observation` (syntax or source text at the cited lines),
+   `relation` (compiler- or binding-derived), `pattern` (a name or text match whose
+   meaning is a guess) or `risk` (an inferred possibility of a bug). A risk is
+   never labelled observed; it lists `assumes` (what was not established) and
+   `wouldRefute`. For example, the concurrency concern reports the read, await and
+   write of `this.balance` as an observation and the possible lost update as a
+   separate risk that assumes concurrent invocation.
 7. **Coverage and uncertainty**: `review_coverage` reports which units and
    symbols the session has expanded, the unexamined symbols ordered by
    attention signals, recorded hypotheses by status, unresolved calls in the

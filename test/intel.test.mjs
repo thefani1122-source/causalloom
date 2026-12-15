@@ -360,9 +360,22 @@ test('investigations return labelled evidence and open questions, never a verdic
   assert.ok(errors.evidence.some(item => /does not await or return/.test(item.claim) && item.file === 'src/main.ts' && item.line === 5));
 
   const concurrency = await investigate(env, 'concurrency', [record]);
-  const race = concurrency.evidence.find(item => /this\.count/.test(item.claim));
+  const race = concurrency.evidence.find(item => item.kind === 'observation' && /this\.count/.test(item.claim));
   assert.ok(race, 'read → await → write of this.count is reported');
   assert.equal(race.evidence, EVIDENCE.OBSERVED);
+  assert.doesNotMatch(race.claim, /concurren|lost update|race/i, 'the observation states only syntax');
+  const risk = concurrency.evidence.find(item => item.kind === 'risk' && /this\.count/.test(item.claim));
+  assert.ok(risk, 'the inferred lost-update risk is a separate item');
+  assert.equal(risk.evidence, EVIDENCE.HEURISTIC);
+  assert.ok(risk.assumes.some(text => /invoked concurrently/.test(text)) && risk.wouldRefute.length > 0);
+  assert.equal(concurrency.byKind.observation >= 1 && concurrency.byKind.risk >= 1, true);
+  for (const result of [concurrency, errors, api]) {
+    for (const item of result.evidence) {
+      assert.ok(['observation', 'relation', 'pattern', 'risk'].includes(item.kind), JSON.stringify(item));
+      if (item.kind === 'risk') assert.notEqual(item.evidence, EVIDENCE.OBSERVED, 'a risk is never labelled observed');
+      if (item.kind === 'observation') assert.equal(item.evidence, EVIDENCE.OBSERVED);
+    }
+  }
   assert.ok(concurrency.openQuestions.length > 0 && concurrency.notDetermined.length > 0);
   await assert.rejects(investigate(env, 'security-verdict', [record]), /concern must be one of/);
 });
