@@ -1,9 +1,24 @@
 import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
+import { TsModuleResolver } from './languages/ts-resolution.mjs';
+
+// TypeScript's bundled standard-library declarations (read from the installed
+// `typescript` package, never from the analyzed repository). Parsed once per
+// process and shared across Program rebuilds.
+const LIB_DIR = path.dirname(ts.getDefaultLibFilePath({}));
+const libSourceFiles = new Map();
+function libSourceFile(fileName, languageVersion) {
+  if (!libSourceFiles.has(fileName)) {
+    const text = existsSync(fileName) ? readFileSync(fileName, 'utf8') : undefined;
+    libSourceFiles.set(fileName, text === undefined ? undefined : ts.createSourceFile(fileName, text, languageVersion, true, ts.ScriptKind.TS));
+  }
+  return libSourceFiles.get(fileName);
+}
+const isLibFile = fileName => fileName.startsWith(`${LIB_DIR}/`);
 
 const CODE_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs']);
-const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const VIRTUAL_ROOT = '/__causalloom__';
 
 export function normalizeProjectPath(value) {
@@ -74,53 +89,14 @@ function functionLabel(node, sourceFile) {
   return `<anonymous:${sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1}>`;
 }
 
-function parsePathAliases(files) {
-  let best;
-  for (const [rawPath, text] of Object.entries(files)) {
-    const filePath = normalizeProjectPath(rawPath);
-    if (!/(?:^|\/)(?:tsconfig|jsconfig)(?:\.[\w.-]+)?\.json$/i.test(filePath)) continue;
-    const depth = filePath.split('/').length;
-    if (!best || depth < best.depth) {
-      const parsed = ts.parseConfigFileTextToJson(filePath, text);
-      if (!parsed.error && parsed.config?.compilerOptions?.paths) best = { depth, base: path.posix.dirname(filePath), paths: parsed.config.compilerOptions.paths };
-    }
-  }
-  return best;
-}
-
-function resolveProjectModule(specifier, containingFile, pathToVirtual, aliasConfig) {
-  const from = normalizeProjectPath(containingFile.slice(VIRTUAL_ROOT.length + 1));
-  let candidates = [];
-  if (specifier.startsWith('./') || specifier.startsWith('../')) {
-    const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), specifier));
-    candidates = [base, ...EXTENSIONS.map(ext => base + ext), ...EXTENSIONS.map(ext => `${base}/index${ext}`)];
-    if (base.endsWith('.js')) candidates.push(...EXTENSIONS.map(ext => base.slice(0, -3) + ext));
-  } else if (specifier.startsWith('/')) {
-    const base = normalizeProjectPath(specifier);
-    candidates = [base, ...EXTENSIONS.map(ext => base + ext)];
-  } else if (aliasConfig) {
-    for (const [pattern, targets] of Object.entries(aliasConfig.paths ?? {})) {
-      const star = pattern.indexOf('*');
-      const prefix = star < 0 ? pattern : pattern.slice(0, star);
-      const suffix = star < 0 ? '' : pattern.slice(star + 1);
-      if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) continue;
-      const middle = specifier.slice(prefix.length, specifier.length - suffix.length || undefined);
-      for (const target of targets) {
-        const targetPath = path.posix.normalize(path.posix.join(aliasConfig.base, target.replace('*', middle)));
-        candidates.push(targetPath, ...EXTENSIONS.map(ext => targetPath + ext), ...EXTENSIONS.map(ext => `${targetPath}/index${ext}`));
-      }
-    }
-  }
-  for (const candidate of candidates) {
-    const normalized = normalizeProjectPath(candidate);
-    const virtual = pathToVirtual.get(normalized);
-    if (virtual) return virtual;
-  }
-  return undefined;
-}
-
-/** Build a real TypeScript Program over an immutable in-memory repository snapshot. */
-export function createProject(files) {
+/**
+ * Build a real TypeScript Program over an immutable in-memory repository snapshot.
+ *
+ * `reuse` enables incremental rebuilds: SourceFile objects are cached by
+ * (path, content hash) and the previous Program is passed to TypeScript so
+ * unchanged files keep their parsed ASTs and structure is reused.
+ */
+export function createProject(files, reuse = {}) {
   const normalized = new Map();
   for (const [rawPath, content] of Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) {
     if (typeof content !== 'string' || !isCodeFile(rawPath)) continue;
@@ -131,7 +107,11 @@ export function createProject(files) {
 
   const pathToVirtual = new Map([...normalized.keys()].map(filePath => [filePath, `${VIRTUAL_ROOT}/${filePath}`]));
   const virtualToPath = new Map([...pathToVirtual].map(([filePath, virtual]) => [virtual, filePath]));
-  const aliases = parsePathAliases(files);
+  const resolver = reuse.resolver ?? new TsModuleResolver(files, [...normalized.keys()]);
+  const sourceFileCache = reuse.sourceFileCache ?? null;
+  const contentHash = filePath => createHash('sha256').update(normalized.get(filePath)).digest('hex');
+  const hashes = new Map();
+  const hashOf = filePath => { if (!hashes.has(filePath)) hashes.set(filePath, contentHash(filePath)); return hashes.get(filePath); };
   const options = {
     allowJs: true,
     checkJs: false,
@@ -143,38 +123,55 @@ export function createProject(files) {
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     jsx: ts.JsxEmit.Preserve,
+    experimentalDecorators: true,
+    ...(reuse.withLib ? { noLib: false, lib: ['lib.es2023.d.ts', 'lib.dom.d.ts'], types: [] } : {}),
   };
   const host = ts.createCompilerHost(options, true);
   host.getCurrentDirectory = () => VIRTUAL_ROOT;
   host.getCanonicalFileName = fileName => fileName;
   host.useCaseSensitiveFileNames = () => true;
   host.getNewLine = () => '\n';
-  host.fileExists = fileName => virtualToPath.has(fileName) || fileName === `${VIRTUAL_ROOT}/__no_lib__.d.ts`;
+  host.getDefaultLibLocation = () => LIB_DIR;
+  host.getDefaultLibFileName = opts => path.join(LIB_DIR, ts.getDefaultLibFileName(opts));
+  host.fileExists = fileName => virtualToPath.has(fileName) || (reuse.withLib && isLibFile(fileName) && existsSync(fileName));
   host.readFile = fileName => {
+    if (reuse.withLib && isLibFile(fileName)) return existsSync(fileName) ? readFileSync(fileName, 'utf8') : undefined;
     const filePath = virtualToPath.get(fileName);
     return filePath ? normalized.get(filePath) : undefined;
   };
   host.getSourceFile = (fileName, languageVersion, onError) => {
+    if (reuse.withLib && isLibFile(fileName)) return libSourceFile(fileName, languageVersion);
     const filePath = virtualToPath.get(fileName);
     if (!filePath) return undefined;
     const content = normalized.get(filePath);
     if (content === undefined) { onError?.(`Missing virtual file ${fileName}`); return undefined; }
-    return ts.createSourceFile(fileName, content, languageVersion, true, scriptKindFor(filePath));
+    if (sourceFileCache) {
+      const cached = sourceFileCache.get(filePath);
+      if (cached && cached.hash === hashOf(filePath)) return cached.sourceFile;
+    }
+    const sourceFile = ts.createSourceFile(fileName, content, languageVersion, true, scriptKindFor(filePath));
+    sourceFileCache?.set(filePath, { hash: hashOf(filePath), sourceFile });
+    return sourceFile;
   };
   host.resolveModuleNames = (moduleNames, containingFile) => moduleNames.map(specifier => {
-    const resolvedFileName = resolveProjectModule(specifier, containingFile, pathToVirtual, aliases);
+    const from = virtualToPath.get(containingFile);
+    if (!from) return undefined;
+    const { resolved } = resolver.resolve(specifier, from);
+    if (!resolved) return undefined;
+    const resolvedFileName = pathToVirtual.get(resolved);
     if (!resolvedFileName) return undefined;
-    const filePath = virtualToPath.get(resolvedFileName);
-    const ext = path.extname(filePath ?? '').toLowerCase();
-    const extension = ['.tsx', '.jsx'].includes(ext) ? (ext === '.tsx' ? ts.Extension.Tsx : ts.Extension.Jsx)
+    const ext = path.extname(resolved).toLowerCase();
+    const extension = /\.d\.[cm]?ts$/i.test(resolved) ? ts.Extension.Dts
+      : ext === '.tsx' ? ts.Extension.Tsx
+      : ext === '.jsx' ? ts.Extension.Jsx
       : ['.js', '.mjs', '.cjs'].includes(ext) ? ts.Extension.Js
-      : ['.mts'].includes(ext) ? ts.Extension.Mts
-      : ['.cts'].includes(ext) ? ts.Extension.Cts : ts.Extension.Ts;
+      : ext === '.mts' ? ts.Extension.Mts
+      : ext === '.cts' ? ts.Extension.Cts : ts.Extension.Ts;
     return { resolvedFileName, extension, isExternalLibraryImport: false };
   });
 
   const rootNames = [...normalized.keys()].map(filePath => pathToVirtual.get(filePath));
-  const program = ts.createProgram({ rootNames, options, host });
+  const program = ts.createProgram({ rootNames, options, host, oldProgram: reuse.oldProgram });
   const checker = program.getTypeChecker();
   const parsedFiles = [];
   const diagnostics = [];
@@ -191,6 +188,7 @@ export function createProject(files) {
       });
     }
     const functions = [];
+    if (reuse.skipFunctionIndex) { parsedFiles.push({ path: filePath, sourceFile, functions, contentHash: hashOf(filePath) }); continue; }
     const visit = node => {
       if (isFunctionLike(node)) {
         const label = functionLabel(node, sourceFile);
@@ -203,13 +201,13 @@ export function createProject(files) {
       ts.forEachChild(node, visit);
     };
     visit(sourceFile);
-    parsedFiles.push({ path: filePath, sourceFile, functions, contentHash: createHash('sha256').update(normalized.get(filePath)).digest('hex') });
+    parsedFiles.push({ path: filePath, sourceFile, functions, contentHash: hashOf(filePath) });
   }
-  return { files: normalized, parsedFiles, diagnostics, program, checker, pathOf: sourceFile => virtualToPath.get(sourceFile.fileName) };
+  return { files: normalized, parsedFiles, diagnostics, program, checker, resolver, pathToVirtual, isProjectFile: fileName => virtualToPath.has(fileName), pathOf: sourceFile => virtualToPath.get(sourceFile.fileName) };
 }
 
-export function parseProject(files) {
-  return createProject(files);
+export function parseProject(files, reuse) {
+  return createProject(files, reuse);
 }
 
 export { ts };

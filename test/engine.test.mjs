@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { analyzeFiles, explainFunction, counterfactual, compileContext, traceCausality } from '../src/index.mjs';
 
 const unsafe = `
@@ -798,7 +799,8 @@ test('MCP server exposes native read-only review tools and returns a fresh struc
     assert.ok(initialized.result.capabilities.tools);
     const listed = await request(2, 'tools/list');
     const names = listed.result.tools.map(tool => tool.name);
-    assert.deepEqual(names, ['review_repository', 'inspect_repository', 'list_causal_candidates', 'read_source_evidence', 'explain_function', 'investigate_finding']);
+    assert.deepEqual(names.slice(0, 6), ['review_repository', 'inspect_repository', 'list_causal_candidates', 'read_source_evidence', 'explain_function', 'investigate_finding']);
+    assert.deepEqual(names.slice(6), ['repository_overview', 'find_symbols', 'symbol_relations', 'read_source', 'analyze_change', 'list_changes', 'change_impact', 'get_context', 'investigate', 'record_hypothesis', 'review_coverage']);
     const review = await request(3, 'tools/call', { name: 'review_repository', arguments: { request: 'review the entire repository', scope: 'repo' } });
     assert.equal(review.result.isError, false);
     assert.equal(review.result.structuredContent.readOnly, true);
@@ -924,8 +926,8 @@ test('MCP server supports the 2026 stateless discovery era and rejects protocol 
 
     const listed = await request(2, 'tools/list', { _meta: metadata() });
     assert.equal(listed.result.resultType, 'complete');
-    assert.equal(listed.result.tools.length, 6);
-    assert.equal(listed.result._meta['io.modelcontextprotocol/serverInfo'].version, '0.4.0');
+    assert.equal(listed.result.tools.length, 17);
+    assert.equal(listed.result._meta['io.modelcontextprotocol/serverInfo'].version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 
     const called = await request(3, 'tools/call', {
       name: 'inspect_repository', arguments: { limit: 1 }, _meta: metadata()

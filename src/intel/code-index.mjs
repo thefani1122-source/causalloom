@@ -1,0 +1,508 @@
+/**
+ * Repository-wide code index: symbols, call sites, imports and type hierarchy
+ * from every available language adapter, with incremental rebuilds.
+ *
+ * Reuse order for each file's facts: previous in-memory index (same
+ * fingerprint) → persistent cache → extraction. For TypeScript the
+ * fingerprint covers the file's transitive imports, so a change invalidates
+ * exactly the files whose resolution could change. The previous TypeScript
+ * Program and parsed SourceFiles are handed to the compiler for structural
+ * reuse.
+ *
+ * All queries are bounded and report resolution status and evidence class
+ * per relationship. Unresolved call sites are kept and can be surfaced as
+ * name-only (heuristic) candidates — never as resolved callers.
+ */
+import { createHash } from 'node:crypto';
+import { EVIDENCE, RESOLUTION, CALLABLE_KINDS, TYPE_KINDS, moduleSymbolId } from '../languages/contract.mjs';
+import { loadAdapters } from '../languages/registry.mjs';
+import { TsModuleResolver } from '../languages/ts-resolution.mjs';
+import { typescriptAdapter } from '../languages/typescript.mjs';
+import { dependencyFingerprints, reverseClosure } from './fingerprint.mjs';
+import { FactsCache } from './cache.mjs';
+import { packageFor } from '../snapshot.mjs';
+
+export const INDEX_SCHEMA = 'causalloom.index.v1';
+
+class Cancelled extends Error {
+  constructor() { super('Indexing was cancelled.'); this.name = 'AbortError'; }
+}
+
+/**
+ * Only the parts of a manifest that influence module resolution participate in
+ * fingerprints, so a version bump in package.json does not invalidate the cache.
+ */
+function resolutionRelevantText(filePath, text) {
+  if (!/package\.json$/.test(filePath)) return text;
+  try {
+    const json = JSON.parse(text);
+    return JSON.stringify([json.name, json.main, json.module, json.types, json.typings, json.exports, json.source, json.type, json.workspaces]);
+  } catch { return text; }
+}
+
+function checkSignal(signal) { if (signal?.aborted) throw new Cancelled(); }
+
+const TS_CONFIG_RE = /(?:^|\/)(?:tsconfig[^/]*\.json|jsconfig[^/]*\.json|package\.json)$/;
+
+export class CodeIndex {
+  /**
+   * @param {object} snapshot from takeSnapshot / snapshotFromFiles
+   * @param {{ previous?: CodeIndex, cache?: FactsCache|null, signal?: AbortSignal, onProgress?: Function }} options
+   */
+  static async build(snapshot, { previous = null, cache = null, signal = null, onProgress = null } = {}) {
+    const started = performance.now();
+    const timings = {};
+    const mark = (phase, since) => { timings[phase] = Math.round(performance.now() - since); };
+    const { byLanguage, report } = await loadAdapters();
+    const index = new CodeIndex(snapshot, report);
+    const stats = { files: 0, fromMemory: 0, fromCache: 0, extracted: 0, unsupported: 0, byAdapter: {} };
+
+    // Group read source files by adapter.
+    const groups = new Map();
+    for (const [filePath, entry] of snapshot.entries) {
+      if (!entry.read || !(filePath in snapshot.contents)) continue;
+      if (!['typescript', 'javascript', 'python', 'rust'].includes(entry.language)) continue;
+      const adapter = byLanguage.get(entry.language);
+      if (!adapter) { stats.unsupported++; index.unsupportedFiles.push({ path: filePath, language: entry.language }); continue; }
+      if (!groups.has(adapter)) groups.set(adapter, []);
+      groups.get(adapter).push(filePath);
+    }
+
+    for (const [adapter, paths] of groups) {
+      checkSignal(signal);
+      const t0 = performance.now();
+      const adapterStats = { files: paths.length, fromMemory: 0, fromCache: 0, extracted: 0 };
+      if (adapter === typescriptAdapter) await index.#buildTypeScript(paths, { previous, cache, signal, adapterStats });
+      else await index.#buildPerFile(adapter, paths, { previous, cache, signal, adapterStats });
+      mark(`index:${adapter.id}`, t0);
+      stats.byAdapter[adapter.id] = adapterStats;
+      stats.files += paths.length;
+      stats.fromMemory += adapterStats.fromMemory;
+      stats.fromCache += adapterStats.fromCache;
+      stats.extracted += adapterStats.extracted;
+      onProgress?.({ adapter: adapter.id, ...adapterStats });
+    }
+    checkSignal(signal);
+    const t1 = performance.now();
+    index.#buildMaps();
+    mark('relations', t1);
+    timings.total = Math.round(performance.now() - started);
+    index.stats = { ...stats, cache: cache?.stats ?? null, timings };
+    return index;
+  }
+
+  constructor(snapshot, adapterReport) {
+    this.schema = INDEX_SCHEMA;
+    this.snapshot = snapshot;
+    this.adapterReport = adapterReport;
+    this.facts = new Map();
+    this.fingerprints = new Map();
+    this.unsupportedFiles = [];
+    this.ts = { session: null, resolver: null, sourceFileCache: new Map(), importEdges: new Map(), importEdgeHashes: new Map() };
+  }
+
+  async #buildTypeScript(paths, { previous, cache, signal, adapterStats }) {
+    const files = {};
+    for (const filePath of paths) files[filePath] = this.snapshot.contents[filePath];
+    // Resolution configuration (tsconfig paths, workspace packages) is part of every fingerprint.
+    const configHash = createHash('sha256');
+    for (const [filePath, text] of Object.entries(this.snapshot.contents).sort(([a], [b]) => a.localeCompare(b))) {
+      if (!TS_CONFIG_RE.test(filePath)) continue;
+      files[filePath] = text;
+      configHash.update(filePath).update('\0').update(resolutionRelevantText(filePath, text)).update('\0');
+    }
+    this.ts.configHash = configHash.digest('hex');
+    const resolver = new TsModuleResolver(files, paths);
+    this.ts.resolver = resolver;
+    const hashes = new Map(paths.map(filePath => [filePath, this.snapshot.entries.get(filePath).hash]));
+    // Cheap import pre-pass, reusing previous edges for unchanged content.
+    const edges = new Map();
+    for (const filePath of paths) {
+      const hash = hashes.get(filePath);
+      const reusable = previous && previous.ts.configHash === this.ts.configHash && previous.ts.importEdgeHashes.get(filePath) === hash;
+      const targets = reusable ? previous.ts.importEdges.get(filePath) : typescriptAdapter.preprocessImports(filePath, files[filePath], resolver);
+      edges.set(filePath, targets);
+      this.ts.importEdgeHashes.set(filePath, hash);
+    }
+    this.ts.importEdges = edges;
+    const salt = `${typescriptAdapter.id}@${typescriptAdapter.version}\0${this.ts.configHash}`;
+    const { fingerprints, components, largestComponent } = dependencyFingerprints(paths, edges, hashes, salt);
+    this.ts.dependencyGraph = { components, largestComponent };
+
+    const misses = [];
+    for (const filePath of paths) {
+      checkSignal(signal);
+      const fingerprint = fingerprints.get(filePath);
+      this.fingerprints.set(filePath, fingerprint);
+      const remembered = previous?.fingerprints.get(filePath) === fingerprint ? previous.facts.get(filePath) : null;
+      if (remembered) { this.facts.set(filePath, remembered); adapterStats.fromMemory++; continue; }
+      const cached = cache ? await cache.get(cache.key(typescriptAdapter.id, typescriptAdapter.version, filePath, fingerprint)) : null;
+      if (cached) { this.facts.set(filePath, cached); adapterStats.fromCache++; continue; }
+      misses.push(filePath);
+    }
+    if (misses.length) {
+      checkSignal(signal);
+      const { facts, session } = await typescriptAdapter.indexFiles({
+        files, paths: misses, hashes,
+        reuse: { resolver, sourceFileCache: previous?.ts.sourceFileCache ?? this.ts.sourceFileCache, oldProgram: previous?.ts.session?.program }
+      });
+      this.ts.session = session;
+      this.ts.sourceFileCache = previous?.ts.sourceFileCache ?? this.ts.sourceFileCache;
+      for (const [filePath, fileFacts] of facts) {
+        this.facts.set(filePath, fileFacts);
+        adapterStats.extracted++;
+        if (cache) await cache.put(cache.key(typescriptAdapter.id, typescriptAdapter.version, filePath, fingerprints.get(filePath)), fileFacts);
+      }
+    } else if (previous?.ts.session && previous.snapshot.id === this.snapshot.id) {
+      this.ts.session = previous.ts.session;
+    }
+    this.ts.files = files;
+  }
+
+  async #buildPerFile(adapter, paths, { previous, cache, signal, adapterStats }) {
+    const local = new Map();
+    for (const filePath of paths) {
+      checkSignal(signal);
+      const hash = this.snapshot.entries.get(filePath).hash;
+      const key = `${adapter.id}@${adapter.version}:${hash}`;
+      this.fingerprints.set(filePath, key);
+      const remembered = previous?.localFacts?.get(filePath);
+      if (remembered && remembered.key === key) { local.set(filePath, remembered.facts); adapterStats.fromMemory++; continue; }
+      const cacheKey = cache ? cache.key(adapter.id, adapter.version, filePath, key) : null;
+      const cached = cacheKey ? await cache.get(cacheKey) : null;
+      if (cached) { local.set(filePath, cached); adapterStats.fromCache++; continue; }
+      const facts = adapter.extractFile(filePath, this.snapshot.contents[filePath]);
+      facts.hash = hash;
+      local.set(filePath, facts);
+      adapterStats.extracted++;
+      if (cacheKey) await cache.put(cacheKey, facts);
+    }
+    this.localFacts ??= new Map();
+    for (const [filePath, facts] of local) this.localFacts.set(filePath, { key: this.fingerprints.get(filePath), facts });
+    // Cross-file binding resolution is cheap and always recomputed.
+    const resolved = adapter.resolveAll(local, { contents: this.snapshot.contents, packages: this.snapshot.packages });
+    for (const [filePath, facts] of resolved) this.facts.set(filePath, facts);
+  }
+
+  #buildMaps() {
+    this.symbols = new Map();
+    this.fileSymbols = new Map();
+    this.byName = new Map();
+    this.callsOut = new Map();
+    this.callsIn = new Map();
+    this.unresolvedByMember = new Map();
+    this.importsOut = new Map();
+    this.importers = new Map();
+    this.supertypes = new Map();
+    this.subtypes = new Map();
+    this.children = new Map();
+    const push = (map, key, value) => { if (!map.has(key)) map.set(key, []); map.get(key).push(value); };
+    for (const [filePath, facts] of this.facts) {
+      const entry = this.snapshot.entries.get(filePath);
+      const role = entry?.primary ?? 'source';
+      const ids = [];
+      for (const symbol of facts.symbols) {
+        const record = { ...symbol, role };
+        this.symbols.set(symbol.id, record);
+        ids.push(symbol.id);
+        push(this.byName, symbol.name.toLowerCase(), symbol.id);
+        if (symbol.container) push(this.children, symbol.container, symbol.id);
+      }
+      this.fileSymbols.set(filePath, ids);
+      facts.calls.forEach((call, idx) => {
+        const ref = { file: filePath, idx };
+        push(this.callsOut, call.from, ref);
+        if (call.to) push(this.callsIn, call.to, ref);
+        for (const candidate of call.candidates ?? []) push(this.callsIn, candidate, ref);
+        if (!call.to && call.member) push(this.unresolvedByMember, call.member, ref);
+      });
+      for (const item of facts.imports) {
+        push(this.importsOut, filePath, item);
+        if (item.resolvedFile) push(this.importers, item.resolvedFile, { file: filePath, ...item });
+      }
+      for (const edge of facts.heritage) {
+        push(this.supertypes, edge.from, edge);
+        if (edge.to) push(this.subtypes, edge.to, edge);
+      }
+    }
+    this.importerFiles = new Map([...this.importers].map(([file, list]) => [file, [...new Set(list.map(item => item.file))]]));
+    this.#buildDispatch();
+  }
+
+  /** Member-level implementation/override candidates derived from the type hierarchy. */
+  #buildDispatch() {
+    this.implementations = new Map();
+    this.overrides = new Map();
+    const membersByName = typeId => {
+      const map = new Map();
+      for (const childId of this.children.get(typeId) ?? []) {
+        const child = this.symbols.get(childId);
+        if (child && CALLABLE_KINDS.has(child.kind)) map.set(child.name, child);
+      }
+      return map;
+    };
+    const allSupertypes = typeId => {
+      const result = [];
+      const seen = new Set([typeId]);
+      const queue = [typeId];
+      while (queue.length && result.length < 64) {
+        for (const edge of this.supertypes.get(queue.shift()) ?? []) {
+          if (!edge.to || seen.has(edge.to)) continue;
+          seen.add(edge.to);
+          result.push(edge.to);
+          queue.push(edge.to);
+        }
+      }
+      return result;
+    };
+    for (const symbol of this.symbols.values()) {
+      if (!['class', 'struct', 'impl'].includes(symbol.kind) || !this.supertypes.has(symbol.id)) continue;
+      const own = membersByName(symbol.id);
+      for (const superId of allSupertypes(symbol.id)) {
+        for (const [name, superMember] of membersByName(superId)) {
+          const sub = own.get(name);
+          if (!sub) continue;
+          const map = superMember.kind === 'method-signature' || this.symbols.get(superId)?.kind === 'interface' || this.symbols.get(superId)?.kind === 'trait' ? this.implementations : this.overrides;
+          if (!map.has(superMember.id)) map.set(superMember.id, []);
+          map.get(superMember.id).push(sub.id);
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- queries
+
+  call(ref) { return this.facts.get(ref.file)?.calls[ref.idx]; }
+
+  symbol(id) { return this.symbols.get(id) ?? null; }
+
+  /** Compact, model-facing symbol description. */
+  brief(id) {
+    const symbol = this.symbols.get(id);
+    if (!symbol) return { id, missing: true };
+    return {
+      id, name: symbol.name, qualifiedName: symbol.qualifiedName, kind: symbol.kind, language: symbol.language,
+      file: symbol.file, lines: [symbol.startLine, symbol.endLine], role: symbol.role,
+      ...(symbol.exported !== undefined && symbol.exported !== null ? { exported: symbol.exported } : {}),
+      ...(symbol.signature ? { signature: symbol.signature.length > 200 ? `${symbol.signature.slice(0, 199)}…` : symbol.signature } : {})
+    };
+  }
+
+  enclosingSymbol(filePath, line) {
+    let best = null;
+    for (const id of this.fileSymbols.get(filePath) ?? []) {
+      const symbol = this.symbols.get(id);
+      if (symbol.kind === 'module' || symbol.startLine > line || symbol.endLine < line) continue;
+      if (!best || (symbol.endLine - symbol.startLine) < (best.endLine - best.startLine)) best = symbol;
+    }
+    return best ?? this.symbols.get(this.fileSymbols.get(filePath)?.[0]) ?? null;
+  }
+
+  findSymbols({ query = '', kind = null, path: pathPrefix = null, exportedOnly = false, includeTests = true, limit = 25, offset = 0 } = {}) {
+    const needle = query.trim().toLowerCase();
+    const scored = [];
+    for (const symbol of this.symbols.values()) {
+      if (symbol.kind === 'module' && needle && !symbol.file.toLowerCase().includes(needle)) continue;
+      if (kind && symbol.kind !== kind) continue;
+      if (pathPrefix && !(symbol.file === pathPrefix || symbol.file.startsWith(pathPrefix.replace(/\/?$/, '/')))) continue;
+      if (exportedOnly && symbol.exported !== true) continue;
+      if (!includeTests && symbol.role === 'test') continue;
+      const name = symbol.name.toLowerCase();
+      const qualified = symbol.qualifiedName.toLowerCase();
+      let score;
+      if (!needle) score = 5;
+      else if (name === needle || qualified === needle) score = 0;
+      else if (name.startsWith(needle)) score = 1;
+      else if (qualified.endsWith(`.${needle}`) || qualified.includes(needle)) score = 2;
+      else if (name.includes(needle)) score = 3;
+      else if (symbol.kind === 'module' && symbol.file.toLowerCase().includes(needle)) score = 4;
+      else continue;
+      if (symbol.role === 'test') score += 0.5;
+      scored.push([score, symbol]);
+    }
+    scored.sort((a, b) => a[0] - b[0] || a[1].file.localeCompare(b[1].file) || a[1].startLine - b[1].startLine);
+    return { total: scored.length, items: scored.slice(offset, offset + limit).map(([, symbol]) => this.brief(symbol.id)) };
+  }
+
+  /** Direct call sites into a symbol, with dispatch-based possible callers and name-only candidates. */
+  callers(id, { limit = 50, includeNameOnly = true } = {}) {
+    const symbol = this.symbols.get(id);
+    if (!symbol) return null;
+    const sites = [];
+    const addSite = (ref, relation) => {
+      const call = this.call(ref);
+      sites.push({ from: call.from, file: ref.file, line: call.line, callee: call.name, resolution: relation.resolution, method: relation.method, evidence: relation.evidence, ...(relation.via ? { via: relation.via } : {}) });
+    };
+    for (const ref of this.callsIn.get(id) ?? []) {
+      const call = this.call(ref);
+      addSite(ref, call.to === id ? call : { ...call, resolution: RESOLUTION.AMBIGUOUS });
+    }
+    // Calls through an interface/abstract/base member may dispatch here.
+    for (const [superMember, subs] of [...this.implementations, ...this.overrides]) {
+      if (!subs.includes(id)) continue;
+      for (const ref of this.callsIn.get(superMember) ?? []) {
+        addSite(ref, { resolution: RESOLUTION.POSSIBLE, method: 'dispatch-through-supertype-member', evidence: EVIDENCE.STATIC, via: superMember });
+      }
+    }
+    let nameOnly = { total: 0, sample: [] };
+    if (includeNameOnly && CALLABLE_KINDS.has(symbol.kind)) {
+      const refs = this.unresolvedByMember.get(symbol.name) ?? [];
+      nameOnly = {
+        total: refs.length,
+        note: 'Unresolved call sites whose callee name matches. Name equality is not evidence of a call relationship; inspect the receiver type before relying on any of these.',
+        evidence: EVIDENCE.HEURISTIC,
+        sample: refs.slice(0, 10).map(ref => { const call = this.call(ref); return { from: call.from, file: ref.file, line: call.line, callee: call.name, method: call.method }; })
+      };
+    }
+    sites.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+    return { total: sites.length, items: sites.slice(0, limit), truncated: sites.length > limit, nameOnly };
+  }
+
+  callees(id, { limit = 80 } = {}) {
+    const items = [];
+    const counts = {};
+    for (const ref of this.callsOut.get(id) ?? []) {
+      const call = this.call(ref);
+      counts[call.resolution] = (counts[call.resolution] ?? 0) + 1;
+      items.push({ to: call.to, ...(call.candidates ? { candidates: call.candidates } : {}), callee: call.name, file: ref.file, line: call.line, resolution: call.resolution, method: call.method, evidence: call.evidence, consumption: call.consumption, ...(call.dispatch ? { dispatch: call.dispatch } : {}) });
+    }
+    // Dispatch: a call to an interface/base member may run any implementation.
+    for (const item of items) {
+      if (!item.to) continue;
+      const impls = [...(this.implementations.get(item.to) ?? []), ...(this.overrides.get(item.to) ?? [])];
+      if (impls.length) item.possibleTargets = impls.slice(0, 10);
+    }
+    const ranked = items.sort((a, b) => (a.to ? 0 : 1) - (b.to ? 0 : 1) || a.line - b.line);
+    return { total: items.length, byResolution: counts, items: ranked.slice(0, limit), truncated: items.length > limit };
+  }
+
+  /**
+   * Bounded reverse traversal over resolved and possible call edges.
+   * @returns {{ nodes: Map<id,{depth, via, resolution}>, truncated: boolean }}
+   */
+  transitiveCallers(startIds, { maxDepth = 3, maxNodes = 400 } = {}) {
+    const nodes = new Map(startIds.map(id => [id, { depth: 0, via: null, resolution: RESOLUTION.RESOLVED }]));
+    let frontier = [...startIds];
+    let truncated = false;
+    for (let depth = 1; depth <= maxDepth && frontier.length; depth++) {
+      const next = [];
+      for (const id of frontier) {
+        const parentResolution = nodes.get(id).resolution;
+        const incoming = [];
+        for (const ref of this.callsIn.get(id) ?? []) {
+          const call = this.call(ref);
+          incoming.push([call.from, call.to === id ? RESOLUTION.RESOLVED : RESOLUTION.AMBIGUOUS]);
+        }
+        for (const [superMember, subs] of [...this.implementations, ...this.overrides]) {
+          if (!subs.includes(id)) continue;
+          for (const ref of this.callsIn.get(superMember) ?? []) incoming.push([this.call(ref).from, RESOLUTION.POSSIBLE]);
+        }
+        for (const [from, resolution] of incoming) {
+          if (nodes.has(from)) continue;
+          if (nodes.size >= maxNodes) { truncated = true; break; }
+          // A chain is only as certain as its weakest edge.
+          const chain = parentResolution === RESOLUTION.RESOLVED ? resolution : parentResolution;
+          nodes.set(from, { depth, via: id, resolution: chain });
+          next.push(from);
+        }
+      }
+      frontier = next;
+    }
+    return { nodes, truncated };
+  }
+
+  implementationsOf(id) {
+    const direct = [...(this.implementations.get(id) ?? []), ...(this.overrides.get(id) ?? [])];
+    const subtypes = (this.subtypes.get(id) ?? []).map(edge => edge.from);
+    return { members: direct, subtypes };
+  }
+
+  supertypesOf(id) {
+    return (this.supertypes.get(id) ?? []).map(edge => ({ to: edge.to, name: edge.name, kind: edge.kind, resolution: edge.resolution, method: edge.method, line: edge.line }));
+  }
+
+  importersOf(filePath, { transitive = false, limit = 200 } = {}) {
+    if (!transitive) return (this.importers.get(filePath) ?? []).map(item => ({ file: item.file, line: item.line, kind: item.kind, names: item.names?.slice(0, 12) }));
+    return [...reverseClosure([filePath], this.importerFiles, { limit })].filter(file => file !== filePath);
+  }
+
+  importsOf(filePath) {
+    return (this.importsOut.get(filePath) ?? []).map(item => ({ specifier: item.specifier, kind: item.kind, line: item.line, resolvedFile: item.resolvedFile ?? null, resolution: item.resolution }));
+  }
+
+  /**
+   * References to a symbol. TypeScript uses the checker over files that can
+   * see the declaration (the file and its transitive importers). Other
+   * languages fall back to textual identifier matches, labelled heuristic.
+   */
+  async references(id, { limit = 200 } = {}) {
+    const symbol = this.symbols.get(id);
+    if (!symbol) return null;
+    const visible = [...reverseClosure([symbol.file], this.importerFiles)];
+    if (['typescript', 'javascript'].includes(symbol.language)) {
+      const session = await this.typeScriptSession();
+      const { references, truncated } = typescriptAdapter.findReferences(session, symbol, visible, { limit });
+      return { method: 'typescript-checker', evidence: EVIDENCE.STATIC, searchedFiles: visible.length, total: references.length, truncated, items: references };
+    }
+    const items = [];
+    const pattern = new RegExp(`\\b${symbol.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
+    for (const filePath of visible) {
+      const lines = (this.snapshot.contents[filePath] ?? '').split('\n');
+      for (let index = 0; index < lines.length && items.length < limit; index++) {
+        if (pattern.test(lines[index])) items.push({ file: filePath, line: index + 1, role: 'textual-match', from: this.enclosingSymbol(filePath, index + 1)?.id ?? null });
+        pattern.lastIndex = 0;
+      }
+    }
+    return { method: 'identifier-text-match-in-importing-files', evidence: EVIDENCE.HEURISTIC, searchedFiles: visible.length, total: items.length, truncated: items.length >= limit, items };
+  }
+
+  /** Program-backed session for on-demand semantic queries; built lazily when facts came from cache. */
+  async typeScriptSession() {
+    if (this.ts.session) return this.ts.session;
+    const paths = Object.keys(this.ts.files ?? {}).filter(filePath => /\.(?:[cm]?[jt]sx?)$/i.test(filePath));
+    const hashes = new Map(paths.map(filePath => [filePath, this.snapshot.entries.get(filePath)?.hash]));
+    const { session } = await typescriptAdapter.indexFiles({ files: this.ts.files, paths: [], hashes, reuse: { resolver: this.ts.resolver, sourceFileCache: this.ts.sourceFileCache } });
+    this.ts.session = session;
+    return session;
+  }
+
+  packageOf(filePath) {
+    const pkg = packageFor(this.snapshot.packages, filePath);
+    return pkg ? { name: pkg.name, dir: pkg.dir, ecosystem: pkg.ecosystem } : null;
+  }
+
+  isTestSymbol(id) {
+    const symbol = this.symbols.get(id);
+    return !!symbol && symbol.role === 'test';
+  }
+
+  /** Index summary for tool output. */
+  summary() {
+    const byKind = {};
+    for (const symbol of this.symbols.values()) byKind[symbol.kind] = (byKind[symbol.kind] ?? 0) + 1;
+    const calls = { total: 0, byResolution: {}, byLanguage: {} };
+    const imports = { total: 0, byResolution: {} };
+    for (const facts of this.facts.values()) {
+      for (const call of facts.calls) {
+        calls.total++;
+        calls.byResolution[call.resolution] = (calls.byResolution[call.resolution] ?? 0) + 1;
+        const lang = calls.byLanguage[facts.language] ??= {};
+        lang[call.resolution] = (lang[call.resolution] ?? 0) + 1;
+      }
+      for (const item of facts.imports) {
+        imports.total++;
+        imports.byResolution[item.resolution] = (imports.byResolution[item.resolution] ?? 0) + 1;
+      }
+    }
+    return {
+      schema: INDEX_SCHEMA, snapshot: this.snapshot.id,
+      files: this.facts.size, symbols: this.symbols.size, byKind, calls, imports,
+      typeHierarchyEdges: [...this.supertypes.values()].reduce((sum, list) => sum + list.length, 0),
+      dispatchCandidates: { implementations: this.implementations.size, overrides: this.overrides.size },
+      unsupportedFiles: this.unsupportedFiles.length,
+      stats: this.stats
+    };
+  }
+}
+
+export { moduleSymbolId };

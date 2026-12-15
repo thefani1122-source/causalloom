@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import process from 'node:process';
@@ -7,12 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { analyzeFiles, explainFunction } from './index.mjs';
 import { planReviewIntent } from './review-intent.mjs';
 import { gitReviewState, loadWorkspace } from './workspace.mjs';
+import { engineFor } from './engine.mjs';
+import { INTEL_TOOLS, INTEL_TOOL_NAMES, IntelTools, validateIntelArgs } from './mcp/intel-tools.mjs';
 
-const SERVER_INFO = { name: 'causalloom', version: '0.4.0' };
+const SERVER_INFO = { name: 'causalloom', version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version };
 const MODERN_PROTOCOL_VERSION = '2026-07-28';
 const LEGACY_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18'];
 const SUPPORTED_PROTOCOL_VERSIONS = [MODERN_PROTOCOL_VERSION, ...LEGACY_PROTOCOL_VERSIONS];
-const SERVER_INSTRUCTIONS = 'CausalLoom is read-only. Static findings are candidates, never confirmed bugs. Inspect exact spans and independently reproduce behavior before reporting a defect. Zero findings does not mean bug-free.';
+const SERVER_INSTRUCTIONS = 'CausalLoom is read-only code intelligence for review. It supplies evidence; you remain the reviewer and decide. Every relationship carries a resolution (resolved/possible/ambiguous/external/unresolved) and an evidence class (observed-source-fact, static-derived, heuristic-inference); do not treat heuristic or name-only matches as established. Static findings are candidates, never confirmed bugs: inspect exact spans and reproduce behavior before reporting a defect. Zero findings does not mean bug-free. For a change: analyze_change, then get_context per review unit, change_impact, investigate, read_source, record_hypothesis, review_coverage.';
 const MAX_REVIEW_PAGE = 100;
 const DEFAULT_REVIEW_PAGE = 30;
 const TOOLS = [
@@ -80,7 +83,8 @@ const TOOLS = [
       properties: { findingId: { type: 'string', minLength: 1, maxLength: 200, description: 'Exact finding ID returned by review_repository or list_causal_candidates.' } },
       required: ['findingId'], additionalProperties: false
     }
-  }
+  },
+  ...INTEL_TOOLS
 ];
 
 function rpcError(id, code, message) {
@@ -180,6 +184,8 @@ function paginate(items, { limit, offset }) {
 export async function startMcpServer(rootPath = '.') {
   const root = path.resolve(rootPath);
   let cached = null;
+  const intel = new IntelTools(engineFor(root));
+  const inflight = new Map();
 
   async function currentAnalysis() {
     // Every tool call re-reads the bounded workspace. Identical snapshots reuse
@@ -193,7 +199,9 @@ export async function startMcpServer(rootPath = '.') {
     return cached;
   }
 
-  async function callTool(name, rawArgs) {
+  async function callTool(name, rawArgs, signal) {
+    // Engine-backed tools never trigger the legacy whole-workspace analysis.
+    if (INTEL_TOOL_NAMES.has(name)) return intel.call(name, validateIntelArgs(name, rawArgs ?? {}), { signal });
     const args = validateArgs(name, rawArgs);
     const { workspace, analysis } = await currentAnalysis();
 
@@ -513,13 +521,17 @@ export async function startMcpServer(rootPath = '.') {
       try { params = assertObject(message.params ?? {}, 'params'); }
       catch (error) { send(rpcError(id, -32602, error.message)); return; }
       if (typeof params.name !== 'string') { send(rpcError(id, -32602, 'tools/call requires a tool name.')); return; }
+      const controller = new AbortController();
+      if (hasId) inflight.set(id, controller);
       try {
-        const result = await callTool(params.name, params.arguments ?? {});
+        const result = await callTool(params.name, params.arguments ?? {}, controller.signal);
         const toolResult = {
-          content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+          // Engine tools return compact JSON to keep token use proportional to content.
+          content: [{ type: 'text', text: INTEL_TOOL_NAMES.has(params.name) ? JSON.stringify(result) : JSON.stringify(result, null, 2) }],
           structuredContent: result,
           isError: false
         };
+        if (controller.signal.aborted) return;
         if (isModernRequest) sendModernResult(toolResult);
         else send({ jsonrpc: '2.0', id, result: toolResult });
       } catch (error) {
@@ -527,8 +539,11 @@ export async function startMcpServer(rootPath = '.') {
           content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }],
           isError: true
         };
+        if (controller.signal.aborted) return; // cancelled requests get no response
         if (isModernRequest) sendModernResult(toolError);
         else send({ jsonrpc: '2.0', id, result: toolError });
+      } finally {
+        inflight.delete(id);
       }
       return;
     }
@@ -540,6 +555,13 @@ export async function startMcpServer(rootPath = '.') {
   }
 
   input.on('line', line => {
+    // Cancellation must not wait behind the request it cancels.
+    if (line.includes('notifications/cancelled')) {
+      try {
+        const message = JSON.parse(line);
+        if (message?.method === 'notifications/cancelled') { inflight.get(message.params?.requestId)?.abort(); return; }
+      } catch { /* handled as a normal line below */ }
+    }
     queue = queue.then(() => handle(line)).catch(error => {
       // Protocol stdout must contain JSON-RPC only. Diagnostics belong on stderr.
       process.stderr.write(`CausalLoom MCP error: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
