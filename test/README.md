@@ -1,10 +1,10 @@
-# Test layout
+# Tests
 
-Run the complete suite with:
+`npm test` runs every `*.test.mjs` file with Node's built-in test runner. All suites are plain source
+files; nothing is decompressed or generated at test time.
 
-```bash
-npm test
-npm run eval
-```
-
-The large engine regression suite is stored in `engine.test.mjs.gz` and rehydrated by `engine.test.mjs` at test startup. The temporary file is written beside the wrapper so its relative imports resolve as in the original suite, then removed after module registration. The gzip payload is the original committed `test/engine.test.mjs` source.
+- `engine.test.mjs` — taint/data-flow engine regression suite (semantic identity, cross-file flow, guards, context budget).
+- `intel.test.mjs` — repository snapshot, language adapters, symbol index and relation queries.
+- `change.test.mjs` — diff parsing, changed-symbol mapping, impact, review units and context packets on real temporary Git repositories.
+- `mcp.test.mjs` — MCP protocol and tool contracts over a real stdio subprocess.
+- `cli-review.test.mjs`, `review-intent.test.mjs`, `project-config.test.mjs`, `evaluation.test.mjs` — CLI and configuration behaviour.
