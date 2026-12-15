@@ -23,7 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { REVIEW_CASES } from './cases.mjs';
-import { materializeCase, summarizeRuns } from './harness.mjs';
+import { materializeCase, readFindings, summarizeRuns } from './harness.mjs';
 import { loadAdjudications, scoreFindings } from './score.mjs';
 
 async function loadRuns(dir) {
@@ -68,10 +68,15 @@ export async function rescore(dir, decisions) {
   const adjudications = loadAdjudications(decisions.filter(entry => entry.verdict));
   const runs = await loadRuns(dir);
   const defects = await materializedDefects();
-  const rescored = runs.map(run => run.findings ? { ...run, score: scoreFindings(run.findings, defects[run.case], { caseId: run.case, adjudications }) } : run);
+  // Findings are re-extracted from the stored transcript when the original extraction failed (a parser fix must not need a re-run).
+  const rescored = [];
+  for (const run of runs) {
+    const findings = run.findings ?? (run.stdout ? await readFindings(path.join(os.tmpdir(), 'no-such-findings-file'), run.stdout) : null);
+    rescored.push(findings ? { ...run, findings, findingsReported: findings.length, parseFailure: false, reExtracted: !run.findings, score: scoreFindings(findings, defects[run.case], { caseId: run.case, adjudications }) } : run);
+  }
   const conditions = [...new Set(runs.map(run => run.condition))].sort();
   const cases = REVIEW_CASES.filter(item => runs.some(run => run.case === item.id));
-  return { schema: 'causalloom.llm-review-eval.adjudicated.v1', humanDecisions: adjudications.size, ...summarizeRuns(rescored, conditions, cases) };
+  return { schema: 'causalloom.llm-review-eval.adjudicated.v1', humanDecisions: adjudications.size, reExtracted: rescored.filter(run => run.reExtracted).map(run => `${run.case}.${run.condition}.${run.attempt}`), ...summarizeRuns(rescored, conditions, cases) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

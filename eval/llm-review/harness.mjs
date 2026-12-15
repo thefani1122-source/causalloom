@@ -106,17 +106,26 @@ export function extractUsage(stdout) {
   return Object.keys(totals).length || turns !== null ? { ...totals, turns, basis: 'maximum of each counter reported on stdout' } : null;
 }
 
+/** End index of the JSON object starting at `start`, honouring strings and escapes; -1 if it does not close. */
+function objectEnd(text, start) {
+  let depth = 0, inString = false, escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return i;
+  }
+  return -1;
+}
+
 function lastFindingsObject(text) {
-  // The last balanced {...} that parses and has a findings array.
-  for (let end = text.lastIndexOf('}'); end >= 0; end = text.lastIndexOf('}', end - 1)) {
-    let depth = 0;
-    for (let start = end; start >= 0; start--) {
-      if (text[start] === '}') depth++;
-      else if (text[start] === '{' && --depth === 0) {
-        try { const value = JSON.parse(text.slice(start, end + 1)); if (Array.isArray(value.findings)) return value.findings; } catch { /* keep looking */ }
-        break;
-      }
-    }
+  // The last {"findings": ...} object that parses.
+  const starts = [...text.matchAll(/\{\s*"findings"\s*:/g)].map(match => match.index).reverse();
+  for (const start of starts) {
+    const end = objectEnd(text, start);
+    if (end < 0) continue;
+    try { const value = JSON.parse(text.slice(start, end + 1)); if (Array.isArray(value.findings)) return value.findings; } catch { /* keep looking */ }
   }
   return null;
 }
@@ -254,11 +263,13 @@ export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], ca
       const child = await spawnShell(command, root, timeoutSeconds * 1000);
       const wallMs = Math.round(performance.now() - started);
       const findings = await readFindings(outputFile, child.stdout);
-      const modified = git(root, ['status', '--porcelain']).trim();
+      // Interpreter caches (__pycache__, *.pyc) appear when a run executes Python; they are not edits by the agent.
+      const changes = git(root, ['status', '--porcelain', '--untracked-files=all']).split('\n').filter(Boolean).map(line => line.slice(3));
+      const edits = changes.filter(file => !/(?:^|\/)__pycache__\/|\.pyc$/.test(file));
       const score = findings ? scoreFindings(findings, defects, { caseId: testCase.id, adjudications }) : null;
       const run = {
         case: testCase.id, condition, attempt, wallMs, exitCode: child.status, timedOut: child.timedOut,
-        findingsReported: findings?.length ?? null, parseFailure: findings === null, repositoryModified: modified.length > 0,
+        findingsReported: findings?.length ?? null, parseFailure: findings === null, repositoryModified: edits.length > 0, repositoryChanges: changes.slice(0, 50),
         usage: extractUsage(child.stdout), agent: agentReport(child.stdout), outsideAccess: outsideAccess(child.stdout, root), score, findings
       };
       log(`${testCase.id} ${condition}#${attempt}: ${score ? `strict ${score.tp} TP / ${score.fp} FP / ${score.fn} FN, ${score.pendingAdjudication} to adjudicate` : 'no parseable findings'} in ${wallMs} ms${run.agent?.costUsd != null ? `, $${run.agent.costUsd.toFixed(3)}` : ''}`);

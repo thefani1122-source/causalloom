@@ -158,6 +158,11 @@ test('findings are read from a file, from the final message of a JSON result, or
     assert.equal((await readFindings(missing, JSON.stringify({ result: final, total_cost_usd: 0.1 })))[0].line, 2);
     assert.deepEqual(await readFindings(missing, JSON.stringify({ result: 'no answer' })), null);
     assert.deepEqual(await readFindings(missing, 'text {"findings":[]} end'), []);
+    // An unbalanced brace inside a JSON string (seen in a real run: "loadSettings('{') throws").
+    const tricky = 'Summary.\n{"findings":[{"file":"src/loader.js","line":6,"title":"t","explanation":"loadSettings(\'{\') throws; returns { a: 1 } before"}]}';
+    assert.equal((await readFindings(missing, JSON.stringify({ result: tricky })))[0].line, 6);
+    const stream = [JSON.stringify({ type: 'assistant', message: { content: [] } }), JSON.stringify({ type: 'result', result: tricky }), JSON.stringify({ type: 'system', subtype: 'after' })].join('\n');
+    assert.equal((await readFindings(missing, stream))[0].file, 'src/loader.js', 'the result line of a stream-json transcript, even when it is not the last line');
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
