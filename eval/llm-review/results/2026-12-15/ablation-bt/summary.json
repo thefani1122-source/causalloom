@@ -1,0 +1,399 @@
+{
+ "schema": "causalloom.llm-review-eval.adjudicated.v1",
+ "humanDecisions": 0,
+ "reExtracted": [],
+ "byCondition": {
+  "Bt": {
+   "runs": 33,
+   "strict": {
+    "mode": "strict",
+    "runs": 33,
+    "runsWithoutThisScore": 0,
+    "tp": 30,
+    "fp": 25,
+    "fn": 0,
+    "precision": 0.5454545454545454,
+    "recall": 1,
+    "f1": 0.7058823529411764,
+    "meanLocalizationError": 0.09259259259259259
+   },
+   "lenient": {
+    "mode": "lenient",
+    "runs": 33,
+    "runsWithoutThisScore": 0,
+    "tp": 30,
+    "fp": 25,
+    "fn": 0,
+    "precision": 0.5454545454545454,
+    "recall": 1,
+    "f1": 0.7058823529411764,
+    "meanLocalizationError": 0.09259259259259259
+   },
+   "adjudicated": {
+    "mode": "adjudicated",
+    "runs": 33,
+    "runsWithoutThisScore": 0,
+    "tp": 30,
+    "fp": 25,
+    "fn": 0,
+    "precision": 0.5454545454545454,
+    "recall": 1,
+    "f1": 0.7058823529411764,
+    "meanLocalizationError": 0.09259259259259259
+   },
+   "pendingAdjudication": 0,
+   "parseFailures": 0,
+   "timeouts": 0,
+   "meanWallMs": 12191,
+   "meanTokens": 53304,
+   "totalCostUsd": 2.1639,
+   "runsModifyingRepository": 0,
+   "runsWithOutsideAccess": 0,
+   "runsUsingCausalLoom": 33,
+   "meanToolCalls": 3.3
+  }
+ },
+ "byCase": {
+  "js-signature-caller-not-updated": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 1,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 2,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 1,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "caller-missing-currency",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "js-floating-promise-and-lost-update": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 2,
+      "fp": 2,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 2,
+      "fp": 1,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 2,
+      "fp": 1,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "audit-floating-promise",
+      "strictHits": 3,
+      "of": 3
+     },
+     {
+      "defect": "deposit-lost-update",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "js-retry-without-idempotency": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 3,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 3,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 3,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "retry-duplicate-charge",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "py-optional-return-dereferenced": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "greet-none-dereference",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "js-new-status-unhandled-downstream": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 2,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 2,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 2,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "refunded-orders-shipped",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "js-throw-instead-of-null": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 1,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "loader-fallback-lost",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "js-renamed-field-missed-consumer": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 1,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "analytics-reads-old-field",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "js-large-refactor-return-without-await": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "invoice-catch-bypassed",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  },
+  "js-negative-extract-helper": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": []
+   }
+  },
+  "js-negative-bounded-memo": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": []
+   }
+  },
+  "py-timeout-units-changed": {
+   "Bt": {
+    "attempts": [
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     },
+     {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "pending": 0
+     }
+    ],
+    "detected": [
+     {
+      "defect": "socket-timeout-in-ms",
+      "strictHits": 3,
+      "of": 3
+     }
+    ]
+   }
+  }
+ },
+ "negativeCases": {
+  "Bt": {
+   "runs": 6,
+   "findingsReported": 0,
+   "runsWithAnyFinding": 0
+  }
+ }
+}

@@ -1,6 +1,6 @@
 /**
  * The LLM review evaluation harness: seeded defects are verified by executing
- * them, decoys are verified correct, and the harness pipeline (materialize →
+ * them, negative cases are checked for equivalence, and the harness pipeline (materialize →
  * run agent command → read findings → score → aggregate) runs end to end with
  * a stub agent. No language model is involved in these tests.
  */
@@ -41,7 +41,10 @@ test('every seeded defect is real at runtime, and the case test suites still pas
     assert.equal(result.stdout.trim(), '2', 'the payment is posted twice');
 
     result = node(repos['js-retry-without-idempotency'], "const { formatCents } = await import('./src/format.js'); const old = c => (c / 100).toFixed(2); const bad = []; for (let c = -1000; c <= 1000; c++) if (formatCents(c) !== old(c)) bad.push(c); console.log(bad.length);");
-    assert.equal(result.stdout.trim(), '0', 'the decoy refactor of formatCents preserves behaviour');
+    assert.equal(result.stdout.trim(), '0', 'the formatCents refactor is equivalent on integer cents');
+    // ...but not on non-integer or NaN input: a real behaviour change the ground truth does not list (found by the reviewers).
+    result = node(repos['js-retry-without-idempotency'], "const { formatCents } = await import('./src/format.js'); console.log(JSON.stringify([formatCents(150.5), (150.5 / 100).toFixed(2), formatCents(NaN)]));");
+    assert.equal(result.stdout.trim(), '["1.50.5","1.50","NaN.NaN"]');
 
     result = spawnSync('python3', ['-c', 'from app.greeting import greet\ntry:\n    greet(2)\n    print("no error")\nexcept TypeError as e:\n    print("TypeError")'], { cwd: repos['py-optional-return-dereferenced'], encoding: 'utf8' });
     assert.equal(result.stdout.trim(), 'TypeError');

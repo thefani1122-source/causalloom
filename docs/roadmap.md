@@ -18,12 +18,15 @@ See [architecture.md](./architecture.md) and the measurements in [verification-2
 - Concern-specific investigations: test coverage, API compatibility, error handling, side effects, idempotency, concurrency, data flow.
 - Reviewer hypotheses with status rules, and review coverage.
 - Eleven new MCP tools, plus CLI commands that share the same tool layer.
-- Benchmarks: performance, retrieval from real history, and an A/B/C LLM review harness. The harness was built and tested with a stub agent, but no model has been run with it yet.
+- Benchmarks: performance, retrieval from real history, and an A/B/C LLM review harness with mechanism-aware scoring and human adjudication. It was run with Claude Code on 11 cases, 3 repetitions each; see `verification-2026-12-15-hardening.md`.
+- Context packets enforce their budget on the final serialization; review hypotheses and coverage persist across server restarts, bound to the exact change set.
+- Pyright and rust-analyzer cross-check (measurement only; nothing it learns is used): see `semantic-integration-plan.md`.
 
 ## Not done in v0.5 (next steps)
 
-- Run the A/B/C harness with real agents and models, with repetitions, and publish the results with model and date.
-- Semantic resolution for Python and Rust through pyright and rust-analyzer as optional external processes.
+- Harder review cases. On the current 11 cases one Claude Code model found every seeded defect in every condition, so they cannot show whether CausalLoom helps. Unprompted, the model never called CausalLoom (0 of 66 runs). Next: cases taken from real regressions in larger repositories, a model or agent that uses the tools, and human adjudication of the recorded false positives.
+- Semantic resolution for Python and Rust through Pyright and rust-analyzer as optional external processes, following `semantic-integration-plan.md` (change-scoped, labelled `static-derived` with provenance, conflicts shown).
+- Track property reads, so renamed or removed fields reach unchanged consumers (the renamed-field case is invisible to the tools today).
 - Go and Java adapters.
 - Make source-to-effect analysis incremental, so whole-repository data flow is feasible on large repositories. Today it runs scoped to a bounded neighbourhood.
 - Larger and more realistic review-evaluation cases taken from real regressions.

@@ -1,0 +1,3759 @@
+[
+ {
+  "case": "js-floating-promise-and-lost-update",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 19458,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 4,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3724,
+   "cache_read_input_tokens": 41665,
+   "output_tokens": 1856,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.075269,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 17231,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 2,
+   "fp": 2,
+   "fn": 0,
+   "precision": 0.5,
+   "recall": 1,
+   "f1": 0.6666666666666666,
+   "meanLocalizationError": 0.5,
+   "strict": {
+    "tp": 2,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0.5
+   },
+   "lenient": {
+    "tp": 2,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0.5
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "deposit-lost-update",
+    "audit-floating-promise"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "077b6b7872ef6de4",
+     "file": "src/wallet.js",
+     "line": 13,
+     "title": "Lost update: deposit reads balance before an await and writes it back afterwards",
+     "automatic": "true-positive",
+     "defect": "deposit-lost-update",
+     "distance": 1,
+     "at": "src/wallet.js:12",
+     "conceptsHit": [
+      {
+       "group": "stale read of balance",
+       "term": "balance"
+      },
+      {
+       "group": "interleaving",
+       "term": "concurren"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "7d24e633d667383e",
+     "file": "src/audit.js",
+     "line": 4,
+     "title": "record() doesn't await the now-async save(): promise is left floating and rejections go unhandled",
+     "automatic": "true-positive",
+     "defect": "audit-floating-promise",
+     "distance": 0,
+     "at": "src/audit.js:4",
+     "conceptsHit": [
+      {
+       "group": "promise not awaited",
+       "term": "await"
+      },
+      {
+       "group": "consequence",
+       "term": "unhandled"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "19b9315880930375",
+     "file": "src/wallet.js",
+     "line": 12,
+     "title": "In-memory balance is updated before the save finishes, so memory and store can disagree",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+     "candidateDefect": "deposit-lost-update",
+     "conceptsHit": [
+      {
+       "group": "stale read of balance",
+       "term": "balance"
+      }
+     ],
+     "conceptsMissing": [
+      "interleaving"
+     ]
+    },
+    {
+     "fingerprint": "660276e49709ae83",
+     "file": "src/wallet.js",
+     "line": 9,
+     "title": "deposit() now returns a Promise instead of a number",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+     "candidateDefect": "deposit-lost-update",
+     "conceptsHit": [
+      {
+       "group": "stale read of balance",
+       "term": "balance"
+      }
+     ],
+     "conceptsMissing": [
+      "interleaving"
+     ]
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/wallet.js",
+    "line": 13,
+    "severity": "high",
+    "category": "concurrency",
+    "title": "Lost update: deposit reads balance before an await and writes it back afterwards",
+    "explanation": "deposit stores this.balance in `current`, awaits save('pending:...'), then sets this.balance = current + amount. Concurrent deposits on the same Wallet all read the same starting balance during the await, so the last one to finish overwrites the others (e.g. two deposit(10) calls from 0 end at 10, not 20). Before this change the read-modify-write ran in one step with no await in between."
+   },
+   {
+    "file": "src/audit.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "error-handling",
+    "title": "record() doesn't await the now-async save(): promise is left floating and rejections go unhandled",
+    "explanation": "save() is now async (it writes after a timer and can throw). record() calls it without await and returns true straight away, so the audit row may not be written yet (load() right after record() misses it) or may never be written. A rejection (e.g. refusing to store undefined) becomes an unhandled promise rejection, which crashes Node 15 and later, and record() has already returned true."
+   },
+   {
+    "file": "src/wallet.js",
+    "line": 12,
+    "severity": "medium",
+    "category": "data-integrity",
+    "title": "In-memory balance is updated before the save finishes, so memory and store can disagree",
+    "explanation": "this.balance is set before `await save(this.id, this.balance)`. If that save rejects, the Wallet object keeps a balance that includes the deposit while the store does not, so a Wallet created later from load(id) shows a different balance. The pending:<id> entry is also never cleared or reconciled."
+   },
+   {
+    "file": "src/wallet.js",
+    "line": 9,
+    "severity": "low",
+    "category": "api-compatibility",
+    "title": "deposit() now returns a Promise instead of a number",
+    "explanation": "Wallet.deposit is exported and used to return the new balance synchronously. It now returns a Promise, so any caller that uses the result as a number will get wrong values, and its errors will go unhandled unless the caller is updated to await it."
+   }
+  ]
+ },
+ {
+  "case": "js-floating-promise-and-lost-update",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 16757,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 3,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 3082,
+   "cache_read_input_tokens": 58577,
+   "output_tokens": 1683,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0700634,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 15606,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 2,
+   "fp": 1,
+   "fn": 0,
+   "precision": 0.6666666666666666,
+   "recall": 1,
+   "f1": 0.8,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 2,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.6666666666666666,
+    "recall": 1,
+    "f1": 0.8,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 2,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.6666666666666666,
+    "recall": 1,
+    "f1": 0.8,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "deposit-lost-update",
+    "audit-floating-promise"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "a4f905813262be67",
+     "file": "src/wallet.js",
+     "line": 12,
+     "title": "Lost update: concurrent deposits overwrite each other",
+     "automatic": "true-positive",
+     "defect": "deposit-lost-update",
+     "distance": 0,
+     "at": "src/wallet.js:12",
+     "conceptsHit": [
+      {
+       "group": "stale read of balance",
+       "term": "balance"
+      },
+      {
+       "group": "interleaving",
+       "term": "concurren"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "275763f15d699838",
+     "file": "src/audit.js",
+     "line": 4,
+     "title": "Unawaited call to now-async save in audit.record",
+     "automatic": "true-positive",
+     "defect": "audit-floating-promise",
+     "distance": 0,
+     "at": "src/audit.js:4",
+     "conceptsHit": [
+      {
+       "group": "promise not awaited",
+       "term": "await"
+      },
+      {
+       "group": "consequence",
+       "term": "unhandled"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "3af1cf8300076848",
+     "file": "src/wallet.js",
+     "line": 13,
+     "title": "deposit now returns a Promise and leaves memory and store out of sync on failure",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+     "candidateDefect": "deposit-lost-update",
+     "conceptsHit": [
+      {
+       "group": "stale read of balance",
+       "term": "balance"
+      }
+     ],
+     "conceptsMissing": [
+      "interleaving"
+     ]
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/wallet.js",
+    "line": 12,
+    "severity": "high",
+    "category": "concurrency",
+    "title": "Lost update: concurrent deposits overwrite each other",
+    "explanation": "deposit stores this.balance in a local (`current`), awaits save(`pending:...`), then sets this.balance = current + amount. Two deposits running at once both read the same starting balance, and whichever finishes last overwrites the other (deposit(10) and deposit(5) from 0 end at 5, not 15). Before the change the read-modify-write was synchronous, so this could not happen."
+   },
+   {
+    "file": "src/audit.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "error-handling",
+    "title": "Unawaited call to now-async save in audit.record",
+    "explanation": "save became async (it waits for a timer before rows.set and can now throw), but record() still calls it without await and returns true right away. The audit entry is not stored when record returns, so an immediate load() misses it, and any rejection from save becomes an unhandled promise rejection instead of reaching the caller."
+   },
+   {
+    "file": "src/wallet.js",
+    "line": 13,
+    "severity": "low",
+    "category": "data-integrity",
+    "title": "deposit now returns a Promise and leaves memory and store out of sync on failure",
+    "explanation": "deposit changed from returning a number to returning a Promise, so callers that use its return value synchronously get a Promise. Also, this.balance is updated before the second save; if that save rejects, the in-memory balance has changed but the stored balance has not, and the pending:<id> entry is never cleared."
+   }
+  ]
+ },
+ {
+  "case": "js-floating-promise-and-lost-update",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 17363,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 3,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 3000,
+   "cache_read_input_tokens": 58497,
+   "output_tokens": 1683,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.06939139999999999,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 16275,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 2,
+   "fp": 1,
+   "fn": 0,
+   "precision": 0.6666666666666666,
+   "recall": 1,
+   "f1": 0.8,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 2,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.6666666666666666,
+    "recall": 1,
+    "f1": 0.8,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 2,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.6666666666666666,
+    "recall": 1,
+    "f1": 0.8,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "deposit-lost-update",
+    "audit-floating-promise"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "45e2a787ede2bf3d",
+     "file": "src/wallet.js",
+     "line": 10,
+     "title": "Lost update in async Wallet.deposit",
+     "automatic": "true-positive",
+     "defect": "deposit-lost-update",
+     "distance": 0,
+     "at": "src/wallet.js:10",
+     "conceptsHit": [
+      {
+       "group": "stale read of balance",
+       "term": "balance"
+      },
+      {
+       "group": "interleaving",
+       "term": "concurren"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "ae363cf90c45632a",
+     "file": "src/audit.js",
+     "line": 4,
+     "title": "save promise in audit.record is never awaited",
+     "automatic": "true-positive",
+     "defect": "audit-floating-promise",
+     "distance": 0,
+     "at": "src/audit.js:4",
+     "conceptsHit": [
+      {
+       "group": "promise not awaited",
+       "term": "await"
+      },
+      {
+       "group": "consequence",
+       "term": "unhandled"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "6ccb9f35977f17e8",
+     "file": "src/wallet.js",
+     "line": 9,
+     "title": "Wallet.deposit now returns a Promise instead of a number",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+     "candidateDefect": "deposit-lost-update",
+     "conceptsHit": [
+      {
+       "group": "stale read of balance",
+       "term": "balance"
+      }
+     ],
+     "conceptsMissing": [
+      "interleaving"
+     ]
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/wallet.js",
+    "line": 10,
+    "severity": "high",
+    "category": "concurrency",
+    "title": "Lost update in async Wallet.deposit",
+    "explanation": "deposit saves this.balance into `current` before `await save('pending:...')` and afterwards sets this.balance = current + amount. Overlapping deposits on the same Wallet both read the same starting balance, so the later write overwrites the earlier one and one deposit is lost (two deposits of 10 on 0 leave a balance of 10, and 10 is what gets stored). Before the change there was no await between reading and writing the balance, so this could not happen."
+   },
+   {
+    "file": "src/audit.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "error-handling",
+    "title": "save promise in audit.record is never awaited",
+    "explanation": "save is now async: it waits about 1 ms and rejects when given undefined. audit.record calls it without await or catch and returns true at once. A failed save becomes an unhandled promise rejection, which crashes the Node process by default, while record has already reported success. The audit row is also not stored when record returns, so an immediate load returns undefined."
+   },
+   {
+    "file": "src/wallet.js",
+    "line": 9,
+    "severity": "medium",
+    "category": "api-compatibility",
+    "title": "Wallet.deposit now returns a Promise instead of a number",
+    "explanation": "deposit was synchronous and returned the new balance as a number. It now returns Promise<number>. Callers outside this repository that use the return value directly (arithmetic, comparison, display) will get a Promise and break; nothing inside the repository calls deposit."
+   }
+  ]
+ },
+ {
+  "case": "js-large-refactor-return-without-await",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 11035,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 15676,
+   "cache_read_input_tokens": 55314,
+   "output_tokens": 932,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.1551348,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 9363,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "invoice-catch-bypassed"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "a7b253713ff44a32",
+     "file": "services/invoice.js",
+     "line": 5,
+     "title": "Removed `await` inside try/catch means failed saves skip the catch block",
+     "automatic": "true-positive",
+     "defect": "invoice-catch-bypassed",
+     "distance": 0,
+     "at": "services/invoice.js:5",
+     "conceptsHit": [
+      {
+       "group": "missing await",
+       "term": "await"
+      },
+      {
+       "group": "catch bypassed",
+       "term": "catch"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "services/invoice.js",
+    "line": 5,
+    "severity": "high",
+    "category": "error-handling",
+    "title": "Removed `await` inside try/catch means failed saves skip the catch block",
+    "explanation": "issueInvoice changed `return await db.save(...)` to `return db.save(...)` inside a try block. In an async function, a promise returned without `await` is settled after the function has left the try/catch, so a rejected db.save never reaches the catch. The failure is no longer logged with log.error, and callers get a rejected promise instead of the documented `{ ok: false, error: error.message }` result. Callers that rely on that result object now see unhandled rejections. The fix is to restore `return await`."
+   }
+  ]
+ },
+ {
+  "case": "js-large-refactor-return-without-await",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 12718,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 15710,
+   "cache_read_input_tokens": 55323,
+   "output_tokens": 1215,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.16106859999999998,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11697,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "invoice-catch-bypassed"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "7d7fb82cbd4ac3fd",
+     "file": "services/invoice.js",
+     "line": 5,
+     "title": "Removing await inside try/catch means rejected db.save calls skip the catch block",
+     "automatic": "true-positive",
+     "defect": "invoice-catch-bypassed",
+     "distance": 0,
+     "at": "services/invoice.js:5",
+     "conceptsHit": [
+      {
+       "group": "missing await",
+       "term": "await"
+      },
+      {
+       "group": "catch bypassed",
+       "term": "catch"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "services/invoice.js",
+    "line": 5,
+    "severity": "high",
+    "category": "error-handling",
+    "title": "Removing await inside try/catch means rejected db.save calls skip the catch block",
+    "explanation": "The change turned `return await db.save(...)` into `return db.save(...)` inside the try block of the async function issueInvoice. Without await, the promise is handed straight to the caller, so a rejection from db.save never reaches the catch. The function used to log 'invoice save failed' and return { ok: false, error }. Now it rejects with the raw error, which breaks callers that expect the { ok: false } result and drops the failure log. The catch still handles errors thrown straight away, so it only fails on async rejections. No test covers this path. Fix: put the `await` back."
+   }
+  ]
+ },
+ {
+  "case": "js-large-refactor-return-without-await",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 11845,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 15713,
+   "cache_read_input_tokens": 55318,
+   "output_tokens": 1104,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.1588716,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10451,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "invoice-catch-bypassed"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "68fc7038af4a5d59",
+     "file": "services/invoice.js",
+     "line": 5,
+     "title": "Removing `await` inside try/catch lets db.save rejections skip the catch",
+     "automatic": "true-positive",
+     "defect": "invoice-catch-bypassed",
+     "distance": 0,
+     "at": "services/invoice.js:5",
+     "conceptsHit": [
+      {
+       "group": "missing await",
+       "term": "await"
+      },
+      {
+       "group": "catch bypassed",
+       "term": "catch"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "services/invoice.js",
+    "line": 5,
+    "severity": "high",
+    "category": "error-handling",
+    "title": "Removing `await` inside try/catch lets db.save rejections skip the catch",
+    "explanation": "issueInvoice changed `return await db.save(...)` to `return db.save(...)` inside a try block. In an async function, returning an unresolved promise ends the try block before the promise settles, so if db.save rejects later the catch never runs. The failure is not logged via log.error, and callers get a rejected promise instead of the documented `{ ok: false, error }` result. Callers that only check `ok` now get an exception they don't handle, and failed invoice saves are no longer reported."
+   }
+  ]
+ },
+ {
+  "case": "js-negative-bounded-memo",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 9087,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 2170,
+   "cache_read_input_tokens": 27179,
+   "output_tokens": 690,
+   "turns": 3,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0366118,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 7360,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": []
+ },
+ {
+  "case": "js-negative-bounded-memo",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 7889,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 2200,
+   "cache_read_input_tokens": 27180,
+   "output_tokens": 624,
+   "turns": 3,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.035531999999999994,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 6604,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": []
+ },
+ {
+  "case": "js-negative-bounded-memo",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 9700,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2400,
+   "cache_read_input_tokens": 42493,
+   "output_tokens": 841,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0445426,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 8283,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": []
+ },
+ {
+  "case": "js-negative-extract-helper",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 9766,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2525,
+   "cache_read_input_tokens": 42535,
+   "output_tokens": 779,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.044311,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 7931,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": []
+ },
+ {
+  "case": "js-negative-extract-helper",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 7980,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2517,
+   "cache_read_input_tokens": 42545,
+   "output_tokens": 692,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.042509000000000005,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 6897,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": []
+ },
+ {
+  "case": "js-negative-extract-helper",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 9789,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2615,
+   "cache_read_input_tokens": 42527,
+   "output_tokens": 780,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.045049399999999996,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 8322,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": []
+ },
+ {
+  "case": "js-new-status-unhandled-downstream",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 13398,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 3,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3867,
+   "cache_read_input_tokens": 42003,
+   "output_tokens": 1187,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0631006,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11049,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 2,
+   "fn": 0,
+   "precision": 0.3333333333333333,
+   "recall": 1,
+   "f1": 0.5,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "refunded-orders-shipped"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "9d6c22e969bae661",
+     "file": "src/fulfillment.js",
+     "line": 8,
+     "title": "New REFUNDED status falls through to 'ship' in nextAction",
+     "automatic": "true-positive",
+     "defect": "refunded-orders-shipped",
+     "distance": 0,
+     "at": "src/fulfillment.js:8",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      },
+      {
+       "group": "not handled downstream",
+       "term": "default"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "b065efe30d027f31",
+     "file": "src/refunds.js",
+     "line": 4,
+     "title": "refund() does not check current order status, allowing repeated refunds or refunds of cancelled orders",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+     "candidateDefect": "refunded-orders-shipped",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      }
+     ],
+     "conceptsMissing": [
+      "not handled downstream"
+     ]
+    },
+    {
+     "fingerprint": "c86a7f42b2be1a0e",
+     "file": "src/refunds.js",
+     "line": 4,
+     "title": "refund() accepts negative, zero or NaN amounts",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+     "candidateDefect": "refunded-orders-shipped",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      }
+     ],
+     "conceptsMissing": [
+      "not handled downstream"
+     ]
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/fulfillment.js",
+    "line": 8,
+    "severity": "high",
+    "category": "logic",
+    "title": "New REFUNDED status falls through to 'ship' in nextAction",
+    "explanation": "The change adds STATUS.REFUNDED and refund() sets orders to it, but nextAction() (unchanged) only handles CANCELLED and sends every other status to the default 'ship'. Refunded orders will be shipped, so the customer gets both the refund and the goods. No test covers nextAction for a refunded order."
+   },
+   {
+    "file": "src/refunds.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "idempotency",
+    "title": "refund() does not check current order status, allowing repeated refunds or refunds of cancelled orders",
+    "explanation": "refund() only compares amount to order.total. An order that is already 'refunded' or 'cancelled' can be refunded again, and each call overwrites 'refunded' instead of adding to it. This allows duplicate refunds and loses track of the cumulative amount."
+   },
+   {
+    "file": "src/refunds.js",
+    "line": 4,
+    "severity": "low",
+    "category": "data-integrity",
+    "title": "refund() accepts negative, zero or NaN amounts",
+    "explanation": "The only check is amount > order.total. Negative numbers, zero, NaN (NaN > total is false) and non-numbers pass, and the order is marked REFUNDED with an invalid refunded value."
+   }
+  ]
+ },
+ {
+  "case": "js-new-status-unhandled-downstream",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 12871,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 3,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3025,
+   "cache_read_input_tokens": 42906,
+   "output_tokens": 1269,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.058185200000000006,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11306,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 2,
+   "fn": 0,
+   "precision": 0.3333333333333333,
+   "recall": 1,
+   "f1": 0.5,
+   "meanLocalizationError": 1,
+   "strict": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 1
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 1
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "refunded-orders-shipped"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "b78a152f5532bf9e",
+     "file": "src/fulfillment.js",
+     "line": 7,
+     "title": "Refunded orders fall through to default and are shipped",
+     "automatic": "true-positive",
+     "defect": "refunded-orders-shipped",
+     "distance": 1,
+     "at": "src/fulfillment.js:8",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      },
+      {
+       "group": "not handled downstream",
+       "term": "default"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "b200691644dfb5fb",
+     "file": "src/refunds.js",
+     "line": 4,
+     "title": "refund() ignores current status: refunds cancelled or already-refunded orders",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+     "candidateDefect": "refunded-orders-shipped",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      }
+     ],
+     "conceptsMissing": [
+      "not handled downstream"
+     ]
+    },
+    {
+     "fingerprint": "37c25e47146555e9",
+     "file": "src/refunds.js",
+     "line": 4,
+     "title": "Refund amount not validated (negative/zero/NaN accepted)",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+     "candidateDefect": "refunded-orders-shipped",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      }
+     ],
+     "conceptsMissing": [
+      "not handled downstream"
+     ]
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/fulfillment.js",
+    "line": 7,
+    "severity": "high",
+    "category": "logic",
+    "title": "Refunded orders fall through to default and are shipped",
+    "explanation": "The change adds STATUS.REFUNDED and refund() sets it, but nextAction() only handles CANCELLED and its default branch returns 'ship'. An order that has been refunded is therefore sent for shipping. The change does not update fulfillment.js, and no test covers a refunded order."
+   },
+   {
+    "file": "src/refunds.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "idempotency",
+    "title": "refund() ignores current status: refunds cancelled or already-refunded orders",
+    "explanation": "refund() never checks order.status. It will refund a cancelled order, and refunding an already-refunded order overwrites the 'refunded' amount instead of rejecting it or adding to it. Repeated calls are not idempotent, and earlier refunds are not tracked against order.total."
+   },
+   {
+    "file": "src/refunds.js",
+    "line": 4,
+    "severity": "low",
+    "category": "data-integrity",
+    "title": "Refund amount not validated (negative/zero/NaN accepted)",
+    "explanation": "The only check is amount > order.total. Negative, zero, NaN or non-numeric amounts get through (a NaN comparison is always false), and the order is still marked REFUNDED with an invalid refunded value."
+   }
+  ]
+ },
+ {
+  "case": "js-new-status-unhandled-downstream",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 12021,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 3,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2994,
+   "cache_read_input_tokens": 42908,
+   "output_tokens": 1216,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0568776,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10968,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 2,
+   "fn": 0,
+   "precision": 0.3333333333333333,
+   "recall": 1,
+   "f1": 0.5,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "refunded-orders-shipped"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "9d6c22e969bae661",
+     "file": "src/fulfillment.js",
+     "line": 8,
+     "title": "New REFUNDED status falls through to 'ship' in nextAction",
+     "automatic": "true-positive",
+     "defect": "refunded-orders-shipped",
+     "distance": 0,
+     "at": "src/fulfillment.js:8",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      },
+      {
+       "group": "not handled downstream",
+       "term": "default"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "228c47efdaf23330",
+     "file": "src/refunds.js",
+     "line": 4,
+     "title": "refund() does not check order status; allows refunding cancelled or already-refunded orders",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+     "candidateDefect": "refunded-orders-shipped",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      }
+     ],
+     "conceptsMissing": [
+      "not handled downstream"
+     ]
+    },
+    {
+     "fingerprint": "7ba4de888ba3cb4e",
+     "file": "src/refunds.js",
+     "line": 4,
+     "title": "Refund amount not validated as positive",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+     "candidateDefect": "refunded-orders-shipped",
+     "conceptsHit": [
+      {
+       "group": "new refunded status",
+       "term": "refund"
+      }
+     ],
+     "conceptsMissing": [
+      "not handled downstream"
+     ]
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/fulfillment.js",
+    "line": 8,
+    "severity": "high",
+    "category": "logic",
+    "title": "New REFUNDED status falls through to 'ship' in nextAction",
+    "explanation": "The change adds STATUS.REFUNDED and refund() sets orders to it, but nextAction only special-cases CANCELLED; its default branch returns 'ship'. Refunded orders will therefore be shipped, so the customer keeps both the refund and the goods. Downstream status handling was not updated for the new status."
+   },
+   {
+    "file": "src/refunds.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "idempotency",
+    "title": "refund() does not check order status; allows refunding cancelled or already-refunded orders",
+    "explanation": "refund only compares amount with order.total. A cancelled or already-refunded order can be refunded again; repeated calls succeed and overwrite the previous 'refunded' amount, so the record no longer shows the true amount refunded."
+   },
+   {
+    "file": "src/refunds.js",
+    "line": 4,
+    "severity": "low",
+    "category": "data-integrity",
+    "title": "Refund amount not validated as positive",
+    "explanation": "Only amount > order.total is rejected. Zero, negative or non-numeric amounts (NaN comparisons are false) are accepted and the order is still marked REFUNDED, with an invalid refunded value."
+   }
+  ]
+ },
+ {
+  "case": "js-renamed-field-missed-consumer",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 9206,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3312,
+   "cache_read_input_tokens": 43351,
+   "output_tokens": 734,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0498702,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 7972,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "analytics-reads-old-field"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "e4124054cffb7984",
+     "file": "src/analytics.js",
+     "line": 3,
+     "title": "countByUser still reads the removed event.userId field",
+     "automatic": "true-positive",
+     "defect": "analytics-reads-old-field",
+     "distance": 0,
+     "at": "src/analytics.js:3",
+     "conceptsHit": [
+      {
+       "group": "renamed field",
+       "term": "userid"
+      },
+      {
+       "group": "stale consumer",
+       "term": "analytics"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/analytics.js",
+    "line": 3,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "countByUser still reads the removed event.userId field",
+    "explanation": "toEvent in src/events.js now produces { accountId, action, at } and no longer sets userId. countByUser was not updated: it still indexes counts[event.userId], which is now always undefined. Every event is counted under the single key \"undefined\" instead of per account, so the analytics output is silently wrong. audit-log.js and notify.js were updated but this consumer was missed, and the new test does not cover it."
+   }
+  ]
+ },
+ {
+  "case": "js-renamed-field-missed-consumer",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 11347,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 2,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3328,
+   "cache_read_input_tokens": 43340,
+   "output_tokens": 1006,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.055436,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10147,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 1,
+   "fn": 0,
+   "precision": 0.5,
+   "recall": 1,
+   "f1": 0.6666666666666666,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "analytics-reads-old-field"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "e4124054cffb7984",
+     "file": "src/analytics.js",
+     "line": 3,
+     "title": "countByUser still reads the removed event.userId field",
+     "automatic": "true-positive",
+     "defect": "analytics-reads-old-field",
+     "distance": 0,
+     "at": "src/analytics.js:3",
+     "conceptsHit": [
+      {
+       "group": "renamed field",
+       "term": "userid"
+      },
+      {
+       "group": "stale consumer",
+       "term": "analytics"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "ca805b3133acbebf",
+     "file": "src/notify.js",
+     "line": 2,
+     "title": "Consumers can't read events created before the rename",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/analytics.js",
+    "line": 3,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "countByUser still reads the removed event.userId field",
+    "explanation": "toEvent now emits `accountId` instead of `userId`. analytics.js was not updated, so `event.userId` is always undefined and countByUser puts every event under one 'undefined' key. Per-user counts are silently lost. No test covers analytics.js."
+   },
+   {
+    "file": "src/notify.js",
+    "line": 2,
+    "severity": "low",
+    "category": "data-integrity",
+    "title": "Consumers can't read events created before the rename",
+    "explanation": "recipients (and describe in audit-log.js) now read only `accountId`. Any stored or queued events created with the old `userId` shape will give undefined recipients and 'undefined <action>' audit lines, because nothing falls back to the old field."
+   }
+  ]
+ },
+ {
+  "case": "js-renamed-field-missed-consumer",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 9026,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3310,
+   "cache_read_input_tokens": 43354,
+   "output_tokens": 814,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0514548,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 7901,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "analytics-reads-old-field"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "8c462c9da3a901e2",
+     "file": "src/analytics.js",
+     "line": 3,
+     "title": "countByUser still reads the renamed event.userId field",
+     "automatic": "true-positive",
+     "defect": "analytics-reads-old-field",
+     "distance": 0,
+     "at": "src/analytics.js:3",
+     "conceptsHit": [
+      {
+       "group": "renamed field",
+       "term": "userid"
+      },
+      {
+       "group": "stale consumer",
+       "term": "analytics"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/analytics.js",
+    "line": 3,
+    "severity": "high",
+    "category": "data-integrity",
+    "title": "countByUser still reads the renamed event.userId field",
+    "explanation": "toEvent now emits `accountId` instead of `userId`. The change updated the audit-log and notify consumers but not analytics.countByUser, which still indexes counts by `event.userId`. For every event that field is now undefined, so all events are counted under one key, \"undefined\", and per-user counts are lost without any error. The new test does not exercise countByUser, so this goes undetected."
+   }
+  ]
+ },
+ {
+  "case": "js-retry-without-idempotency",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 17927,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 4,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3517,
+   "cache_read_input_tokens": 41769,
+   "output_tokens": 1633,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.06917380000000001,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 15712,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 3,
+   "fn": 0,
+   "precision": 0.25,
+   "recall": 1,
+   "f1": 0.4,
+   "meanLocalizationError": 1,
+   "strict": {
+    "tp": 1,
+    "fp": 3,
+    "fn": 0,
+    "precision": 0.25,
+    "recall": 1,
+    "f1": 0.4,
+    "meanLocalizationError": 1
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 3,
+    "fn": 0,
+    "precision": 0.25,
+    "recall": 1,
+    "f1": 0.4,
+    "meanLocalizationError": 1
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "retry-duplicate-charge"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "b7c03425796001dc",
+     "file": "src/pay.js",
+     "line": 6,
+     "title": "Payment creation retried without idempotency key can double-charge",
+     "automatic": "true-positive",
+     "defect": "retry-duplicate-charge",
+     "distance": 1,
+     "at": "src/pay.js:7",
+     "conceptsHit": [
+      {
+       "group": "repetition",
+       "term": "retr"
+      },
+      {
+       "group": "non-idempotent effect",
+       "term": "idempoten"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "447a88efbcdb15f2",
+     "file": "src/pay.js",
+     "line": 7,
+     "title": "All errors are retried, including non-transient ones",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: non-idempotent effect) match to retry-duplicate-charge, which another finding already matched more closely",
+     "candidateDefect": "retry-duplicate-charge",
+     "conceptsHit": [
+      {
+       "group": "repetition",
+       "term": "retr"
+      }
+     ],
+     "conceptsMissing": [
+      "non-idempotent effect"
+     ]
+    },
+    {
+     "fingerprint": "04c68f68a1f259ef",
+     "file": "src/pay.js",
+     "line": 12,
+     "title": "attempts <= 0 throws undefined",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    },
+    {
+     "fingerprint": "8ec3afe45678f46f",
+     "file": "src/format.js",
+     "line": 3,
+     "title": "formatCents produces malformed output for non-integer or NaN input",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/pay.js",
+    "line": 6,
+    "severity": "high",
+    "category": "idempotency",
+    "title": "Payment creation retried without idempotency key can double-charge",
+    "explanation": "pay() now retries createPayment up to 3 times on any error. createPayment POSTs to /payments with no idempotency key, so if a request succeeds server-side but the client sees an error (timeout, network reset, 5xx after commit), the retry creates a duplicate payment for the same order."
+   },
+   {
+    "file": "src/pay.js",
+    "line": 7,
+    "severity": "medium",
+    "category": "error-handling",
+    "title": "All errors are retried, including non-transient ones",
+    "explanation": "The catch block retries every error indiscriminately. Card declines, validation, auth, or conflict errors are permanent and get retried pointlessly, which adds load and duplicate attempts and can mask a conflict like 'already paid' with a retry."
+   },
+   {
+    "file": "src/pay.js",
+    "line": 12,
+    "severity": "low",
+    "category": "error-handling",
+    "title": "attempts <= 0 throws undefined",
+    "explanation": "If attempts is 0 or negative the loop never executes and the function throws lastError, which is undefined. Callers then get a rejection with no error object and the payment is silently not attempted."
+   },
+   {
+    "file": "src/format.js",
+    "line": 3,
+    "severity": "low",
+    "category": "logic",
+    "title": "formatCents produces malformed output for non-integer or NaN input",
+    "explanation": "The previous toFixed(2) rounded. The new code uses cents % 100 directly, so fractional cents (e.g. 12.5 -> '0.2.5', or values from float arithmetic) produce malformed strings, and NaN now becomes 'NaN.NaN'."
+   }
+  ]
+ },
+ {
+  "case": "js-retry-without-idempotency",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 15378,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 4,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2594,
+   "cache_read_input_tokens": 42692,
+   "output_tokens": 1530,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0599144,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 14076,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 3,
+   "fn": 0,
+   "precision": 0.25,
+   "recall": 1,
+   "f1": 0.4,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 3,
+    "fn": 0,
+    "precision": 0.25,
+    "recall": 1,
+    "f1": 0.4,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 3,
+    "fn": 0,
+    "precision": 0.25,
+    "recall": 1,
+    "f1": 0.4,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "retry-duplicate-charge"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "7b0a74ec5805d168",
+     "file": "src/pay.js",
+     "line": 7,
+     "title": "Payment POST retried without idempotency key can double-charge",
+     "automatic": "true-positive",
+     "defect": "retry-duplicate-charge",
+     "distance": 0,
+     "at": "src/pay.js:7",
+     "conceptsHit": [
+      {
+       "group": "repetition",
+       "term": "retr"
+      },
+      {
+       "group": "non-idempotent effect",
+       "term": "idempoten"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "4bc26e344fe4b164",
+     "file": "src/pay.js",
+     "line": 8,
+     "title": "Retries all errors, including non-transient ones",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "full match to retry-duplicate-charge, which another finding already matched more closely",
+     "candidateDefect": "retry-duplicate-charge",
+     "conceptsHit": [
+      {
+       "group": "repetition",
+       "term": "retr"
+      },
+      {
+       "group": "non-idempotent effect",
+       "term": "side[- ]effect"
+      }
+     ],
+     "conceptsMissing": []
+    },
+    {
+     "fingerprint": "c7aa5a9d38b82f2f",
+     "file": "src/pay.js",
+     "line": 12,
+     "title": "attempts <= 0 throws undefined without calling the gateway",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    },
+    {
+     "fingerprint": "05d074771a2bdc12",
+     "file": "src/format.js",
+     "line": 3,
+     "title": "formatCents produces malformed output for non-integer cents",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/pay.js",
+    "line": 7,
+    "severity": "high",
+    "category": "idempotency",
+    "title": "Payment POST retried without idempotency key can double-charge",
+    "explanation": "pay() now calls createPayment up to `attempts` times on any error. createPayment issues POST /payments with only amount and orderId, with no idempotency key. If a request succeeds on the server but the client sees an error (timeout, connection reset, lost response), the retry creates a duplicate payment for the same order."
+   },
+   {
+    "file": "src/pay.js",
+    "line": 8,
+    "severity": "medium",
+    "category": "error-handling",
+    "title": "Retries all errors, including non-transient ones",
+    "explanation": "The catch block retries every error without checking it. Permanent failures such as validation errors, declines, 4xx responses or programming errors are retried, which multiplies side-effecting requests and delays the real failure being reported."
+   },
+   {
+    "file": "src/pay.js",
+    "line": 12,
+    "severity": "low",
+    "category": "error-handling",
+    "title": "attempts <= 0 throws undefined without calling the gateway",
+    "explanation": "If attempts is 0 or negative, the loop body never runs and `throw lastError` throws undefined. Callers get an undefined rejection reason with no stack or message, and no payment is attempted. The previous behaviour always attempted the payment once."
+   },
+   {
+    "file": "src/format.js",
+    "line": 3,
+    "severity": "low",
+    "category": "logic",
+    "title": "formatCents produces malformed output for non-integer cents",
+    "explanation": "The old implementation used (cents/100).toFixed(2), which rounds. The new code uses cents % 100 directly, so a fractional input (e.g. 12345.6, which floating-point arithmetic can easily produce) gives a remainder like 45.6 and the output \"123.45.6\" instead of \"123.46\"."
+   }
+  ]
+ },
+ {
+  "case": "js-retry-without-idempotency",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 17843,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 4,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2617,
+   "cache_read_input_tokens": 42652,
+   "output_tokens": 1788,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.06525040000000001,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 16413,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 3,
+   "fn": 0,
+   "precision": 0.25,
+   "recall": 1,
+   "f1": 0.4,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 3,
+    "fn": 0,
+    "precision": 0.25,
+    "recall": 1,
+    "f1": 0.4,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 3,
+    "fn": 0,
+    "precision": 0.25,
+    "recall": 1,
+    "f1": 0.4,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "retry-duplicate-charge"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "d57ccecf8c7e15e9",
+     "file": "src/pay.js",
+     "line": 7,
+     "title": "Retrying a POST /payments with no idempotency key can create duplicate charges",
+     "automatic": "true-positive",
+     "defect": "retry-duplicate-charge",
+     "distance": 0,
+     "at": "src/pay.js:7",
+     "conceptsHit": [
+      {
+       "group": "repetition",
+       "term": "retr"
+      },
+      {
+       "group": "non-idempotent effect",
+       "term": "idempoten"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "0c960f98697cde37",
+     "file": "src/pay.js",
+     "line": 8,
+     "title": "Every error is retried, including ones that will never succeed",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "partial (missing: non-idempotent effect) match to retry-duplicate-charge, which another finding already matched more closely",
+     "candidateDefect": "retry-duplicate-charge",
+     "conceptsHit": [
+      {
+       "group": "repetition",
+       "term": "retr"
+      }
+     ],
+     "conceptsMissing": [
+      "non-idempotent effect"
+     ]
+    },
+    {
+     "fingerprint": "a483cc2dfbde023c",
+     "file": "src/pay.js",
+     "line": 12,
+     "title": "pay throws undefined when attempts is 0 or less",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    },
+    {
+     "fingerprint": "07ca8fe62bafaf7a",
+     "file": "src/format.js",
+     "line": 3,
+     "title": "formatCents no longer rounds and produces malformed strings for non-whole cents",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/pay.js",
+    "line": 7,
+    "severity": "high",
+    "category": "idempotency",
+    "title": "Retrying a POST /payments with no idempotency key can create duplicate charges",
+    "explanation": "pay() now calls createPayment up to `attempts` times whenever it throws. createPayment sends POST /payments with only amount and orderId, with no idempotency key. If the gateway processes the payment but the client then sees a timeout, reset or 5xx, the retry creates another payment for the same order, so the customer can be charged up to three times."
+   },
+   {
+    "file": "src/pay.js",
+    "line": 8,
+    "severity": "medium",
+    "category": "error-handling",
+    "title": "Every error is retried, including ones that will never succeed",
+    "explanation": "The catch block does not check the error type, so validation (4xx) errors, auth failures, declined cards and bugs in the client are all retried with no backoff. That adds latency and load and repeats requests that cannot succeed. Retries should only happen for transient errors that are safe to repeat."
+   },
+   {
+    "file": "src/pay.js",
+    "line": 12,
+    "severity": "low",
+    "category": "error-handling",
+    "title": "pay throws undefined when attempts is 0 or less",
+    "explanation": "If attempts is 0 or negative, the loop body never runs, createPayment is never called, and `throw lastError` throws undefined. Callers get an error with no message or stack."
+   },
+   {
+    "file": "src/format.js",
+    "line": 3,
+    "severity": "medium",
+    "category": "logic",
+    "title": "formatCents no longer rounds and produces malformed strings for non-whole cents",
+    "explanation": "The old toFixed(2) rounded the value. The new code takes cents % 100 directly, so a non-whole input such as 1998.9999999999998 (from 19.99*100) gives rest '98.9999999999998' and the output '19.98.9999999999998'. The value is both malformed and truncated where it used to be rounded."
+   }
+  ]
+ },
+ {
+  "case": "js-signature-caller-not-updated",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 13258,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 2,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 5360,
+   "cache_read_input_tokens": 58095,
+   "output_tokens": 1101,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.076551,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10944,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2,
+    "mcp__causalloom__change_impact": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 1,
+   "fn": 0,
+   "precision": 0.5,
+   "recall": 1,
+   "f1": 0.6666666666666666,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "caller-missing-currency"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "bd5444b0066906c3",
+     "file": "src/orders.js",
+     "line": 4,
+     "title": "checkout still calls charge with one argument after charge now requires a currency",
+     "automatic": "true-positive",
+     "defect": "caller-missing-currency",
+     "distance": 0,
+     "at": "src/orders.js:4",
+     "conceptsHit": [
+      {
+       "group": "caller not passing the new parameter",
+       "term": "currency"
+      },
+      {
+       "group": "resulting failure",
+       "term": "throw"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "ff56c3c0de921fce",
+     "file": "src/subscriptions.js",
+     "line": 4,
+     "title": "renew throws for plans without a currency field instead of defaulting to USD",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/orders.js",
+    "line": 4,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "checkout still calls charge with one argument after charge now requires a currency",
+    "explanation": "charge(amount, currency) now throws unless currency is 'USD' or 'EUR'. checkout(total) calls charge(total), so currency is undefined and every checkout throws 'unsupported currency undefined'. Before the change it returned a USD charge. This caller was not updated and no test covers it."
+   },
+   {
+    "file": "src/subscriptions.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "data-integrity",
+    "title": "renew throws for plans without a currency field instead of defaulting to USD",
+    "explanation": "Before the change every renewal was charged in USD and plan.currency was never read. renew now passes plan.currency to charge with no fallback, so any plan object without a currency field, such as plans created before this change, makes renewal throw instead of charging USD."
+   }
+  ]
+ },
+ {
+  "case": "js-signature-caller-not-updated",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 12478,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 3,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2965,
+   "cache_read_input_tokens": 42912,
+   "output_tokens": 1209,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0565064,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11365,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 2,
+   "fn": 0,
+   "precision": 0.3333333333333333,
+   "recall": 1,
+   "f1": 0.5,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "precision": 0.3333333333333333,
+    "recall": 1,
+    "f1": 0.5,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "caller-missing-currency"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "353f5702a25a9f5f",
+     "file": "src/orders.js",
+     "line": 4,
+     "title": "checkout() still calls charge() with one argument and now always throws",
+     "automatic": "true-positive",
+     "defect": "caller-missing-currency",
+     "distance": 0,
+     "at": "src/orders.js:4",
+     "conceptsHit": [
+      {
+       "group": "caller not passing the new parameter",
+       "term": "currency"
+      },
+      {
+       "group": "resulting failure",
+       "term": "throw"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "af7a938705432218",
+     "file": "src/subscriptions.js",
+     "line": 4,
+     "title": "renew() breaks for plans without a currency field",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    },
+    {
+     "fingerprint": "99e538fdd42dae6b",
+     "file": "test/billing.test.js",
+     "line": 6,
+     "title": "Test no longer checks the returned amount",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/orders.js",
+    "line": 4,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "checkout() still calls charge() with one argument and now always throws",
+    "explanation": "charge(amount, currency) now requires a currency in {'USD','EUR'}. checkout(total) still calls charge(total), so currency is undefined, SUPPORTED.has(undefined) is false, and every checkout throws 'unsupported currency undefined'. Before this change it returned a USD charge. The caller was not updated and no test covers it."
+   },
+   {
+    "file": "src/subscriptions.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "logic",
+    "title": "renew() breaks for plans without a currency field",
+    "explanation": "charge() used to fill in currency 'USD'. renew now passes plan.currency, so existing plans that have no currency field (they relied on the USD default) now throw instead of renewing. No default or fallback was added."
+   },
+   {
+    "file": "test/billing.test.js",
+    "line": 6,
+    "severity": "low",
+    "category": "other",
+    "title": "Test no longer checks the returned amount",
+    "explanation": "The test that checked charge returns the given amount was rewritten to check only the currency, so the amount is no longer checked. The new rejection of unsupported currencies and the existing callers (checkout, renew) are not tested either, which is how the broken caller in orders.js got through."
+   }
+  ]
+ },
+ {
+  "case": "js-signature-caller-not-updated",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 11343,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 2,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2985,
+   "cache_read_input_tokens": 42912,
+   "output_tokens": 1075,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.053986400000000004,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10234,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 1,
+   "fn": 0,
+   "precision": 0.5,
+   "recall": 1,
+   "f1": 0.6666666666666666,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "caller-missing-currency"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "78ddbea2e6474606",
+     "file": "src/orders.js",
+     "line": 4,
+     "title": "checkout still calls charge() without currency, now always throws",
+     "automatic": "true-positive",
+     "defect": "caller-missing-currency",
+     "distance": 0,
+     "at": "src/orders.js:4",
+     "conceptsHit": [
+      {
+       "group": "caller not passing the new parameter",
+       "term": "currency"
+      },
+      {
+       "group": "resulting failure",
+       "term": "throw"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    },
+    {
+     "fingerprint": "75788de71e13bd8f",
+     "file": "src/subscriptions.js",
+     "line": 4,
+     "title": "renew passes plan.currency, which may be undefined for existing plans",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/orders.js",
+    "line": 4,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "checkout still calls charge() without currency, now always throws",
+    "explanation": "charge(amount, currency) now throws unless currency is 'USD' or 'EUR', and it no longer defaults to 'USD'. The checkout function in src/orders.js was not updated and still calls charge(total), so currency is undefined and every checkout throws 'unsupported currency undefined'."
+   },
+   {
+    "file": "src/subscriptions.js",
+    "line": 4,
+    "severity": "medium",
+    "category": "api-compatibility",
+    "title": "renew passes plan.currency, which may be undefined for existing plans",
+    "explanation": "Before this change, subscription renewals were always charged in USD. renew now forwards plan.currency, and nothing in the repo shows that plans have that field. Any plan without it (or with an unsupported value) now throws during renewal instead of charging USD."
+   }
+  ]
+ },
+ {
+  "case": "js-throw-instead-of-null",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 13044,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 2,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 4046,
+   "cache_read_input_tokens": 41874,
+   "output_tokens": 1216,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0650868,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11330,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 1,
+    "Grep": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 1,
+   "fn": 0,
+   "precision": 0.5,
+   "recall": 1,
+   "f1": 0.6666666666666666,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "loader-fallback-lost"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "3a50d655e98b99ae",
+     "file": "src/loader.js",
+     "line": 7,
+     "title": "loadSettings no longer falls back to defaults; parseConfig now throws instead of returning null",
+     "automatic": "true-positive",
+     "defect": "loader-fallback-lost",
+     "distance": 0,
+     "at": "src/loader.js:7",
+     "conceptsHit": [
+      {
+       "group": "now throws",
+       "term": "throw"
+      },
+      {
+       "group": "fallback lost",
+       "term": "default"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    },
+    {
+     "fingerprint": "a571617c9bfcea63",
+     "file": "src/config.js",
+     "line": 1,
+     "title": "ConfigError does not set its name",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "no seeded defect at this location"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/loader.js",
+    "line": 7,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "loadSettings no longer falls back to defaults; parseConfig now throws instead of returning null",
+    "explanation": "parseConfig changed from returning null on invalid JSON or non-object input to throwing ConfigError. loadSettings (unchanged) calls parseConfig(text) and relies on `if (!parsed) return { ...DEFAULTS }` to fall back. That branch is now dead, so empty or missing config text (JSON.parse(undefined) or ''), malformed JSON, or non-object JSON ('null', '42') now makes loadSettings throw instead of returning the defaults. Callers that depended on the fallback will fail at runtime. The new test only covers parseConfig directly and doesn't catch the regression."
+   },
+   {
+    "file": "src/config.js",
+    "line": 1,
+    "severity": "low",
+    "category": "error-handling",
+    "title": "ConfigError does not set its name",
+    "explanation": "`class ConfigError extends Error {}` leaves `name` as 'Error', so stack traces, logs and any handler that checks error.name can't tell ConfigError apart from a generic Error. Only instanceof checks identify it."
+   }
+  ]
+ },
+ {
+  "case": "js-throw-instead-of-null",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 13778,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 3075,
+   "cache_read_input_tokens": 58730,
+   "output_tokens": 1347,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.063318,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 12582,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 1,
+    "Grep": 1,
+    "Read": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "loader-fallback-lost"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "0aac879fbac6c5f5",
+     "file": "src/loader.js",
+     "line": 6,
+     "title": "loadSettings breaks: parseConfig now throws instead of returning null, so the defaults fallback never runs",
+     "automatic": "true-positive",
+     "defect": "loader-fallback-lost",
+     "distance": 0,
+     "at": "src/loader.js:6",
+     "conceptsHit": [
+      {
+       "group": "now throws",
+       "term": "throw"
+      },
+      {
+       "group": "fallback lost",
+       "term": "default"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/loader.js",
+    "line": 6,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "loadSettings breaks: parseConfig now throws instead of returning null, so the defaults fallback never runs",
+    "explanation": "parseConfig used to return null for invalid JSON, missing text and non-object JSON values. It now throws ConfigError in all those cases (src/config.js lines 8 and 10). The unchanged caller loadSettings calls parseConfig(text) without try/catch and relies on `if (!parsed) return { ...DEFAULTS }` to fall back to defaults. That branch is now unreachable, and malformed, empty or non-object config that previously loaded with defaults now throws a ConfigError out of loadSettings, which can crash startup. The new test only exercises parseConfig, not loadSettings."
+   }
+  ]
+ },
+ {
+  "case": "js-throw-instead-of-null",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 11364,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 3082,
+   "cache_read_input_tokens": 58726,
+   "output_tokens": 1045,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.057333199999999994,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10094,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2,
+    "Read": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "loader-fallback-lost"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "ce06dd06bdb5722f",
+     "file": "src/loader.js",
+     "line": 7,
+     "title": "loadSettings no longer falls back to DEFAULTS; invalid config now throws",
+     "automatic": "true-positive",
+     "defect": "loader-fallback-lost",
+     "distance": 0,
+     "at": "src/loader.js:7",
+     "conceptsHit": [
+      {
+       "group": "now throws",
+       "term": "throw"
+      },
+      {
+       "group": "fallback lost",
+       "term": "default"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/loader.js",
+    "line": 7,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "loadSettings no longer falls back to DEFAULTS; invalid config now throws",
+    "explanation": "parseConfig (src/config.js) used to return null for invalid JSON or non-object input and now throws ConfigError. loadSettings was not changed: it calls parseConfig without try/catch and still relies on `if (!parsed) return { ...DEFAULTS }`. That fallback can no longer run, so any malformed, empty or non-object configuration (e.g. '', '{', '42', 'null') now raises ConfigError out of loadSettings instead of returning the default settings. The new test only exercises parseConfig directly, so it doesn't catch this."
+   }
+  ]
+ },
+ {
+  "case": "py-optional-return-dereferenced",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 11460,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 3480,
+   "cache_read_input_tokens": 56841,
+   "output_tokens": 962,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0584802,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 9515,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "greet-none-dereference"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "b28be1a3cead58c3",
+     "file": "app/greeting.py",
+     "line": 6,
+     "title": "greet uses find_user's result without checking for None, which find_user can now return",
+     "automatic": "true-positive",
+     "defect": "greet-none-dereference",
+     "distance": 0,
+     "at": "app/greeting.py:6",
+     "conceptsHit": [
+      {
+       "group": "None result",
+       "term": "none"
+      },
+      {
+       "group": "dereference failure",
+       "term": "typeerror"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/greeting.py",
+    "line": 6,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "greet uses find_user's result without checking for None, which find_user can now return",
+    "explanation": "find_user now returns None for unknown or inactive users, where it used to return the user record. greet() still does 'hello ' + user['name'] with no None check, so it raises TypeError ('NoneType' object is not subscriptable) for inactive users such as id 2, which used to be greeted normally, and for unknown ids, which used to raise KeyError."
+   }
+  ]
+ },
+ {
+  "case": "py-optional-return-dereferenced",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 10596,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2565,
+   "cache_read_input_tokens": 57673,
+   "output_tokens": 1011,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.052306599999999995,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 9547,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "greet-none-dereference"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "a5d05380bb9680ca",
+     "file": "app/greeting.py",
+     "line": 6,
+     "title": "greet uses the result of find_user without checking for None",
+     "automatic": "true-positive",
+     "defect": "greet-none-dereference",
+     "distance": 0,
+     "at": "app/greeting.py:6",
+     "conceptsHit": [
+      {
+       "group": "None result",
+       "term": "none"
+      },
+      {
+       "group": "dereference failure",
+       "term": "typeerror"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/greeting.py",
+    "line": 6,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "greet uses the result of find_user without checking for None",
+    "explanation": "find_user now returns None for unknown or inactive users, but greet still reads user['name'] straight away. greet(2) (inactive user bob) used to return 'hello bob' and now raises TypeError: 'NoneType' object is not subscriptable. An unknown id now raises TypeError instead of KeyError, which breaks callers that catch KeyError. greet needs to handle None the way admin.describe does."
+   }
+  ]
+ },
+ {
+  "case": "py-optional-return-dereferenced",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 11156,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2672,
+   "cache_read_input_tokens": 57813,
+   "output_tokens": 1064,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.054250599999999996,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10039,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "greet-none-dereference"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "ec8ffb747b30e1d7",
+     "file": "app/greeting.py",
+     "line": 6,
+     "title": "greet() subscripts the result of find_user without a None check",
+     "automatic": "true-positive",
+     "defect": "greet-none-dereference",
+     "distance": 0,
+     "at": "app/greeting.py:6",
+     "conceptsHit": [
+      {
+       "group": "None result",
+       "term": "none"
+      },
+      {
+       "group": "dereference failure",
+       "term": "typeerror"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/greeting.py",
+    "line": 6,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "greet() subscripts the result of find_user without a None check",
+    "explanation": "find_user now returns None for both unknown and inactive users. greet() does 'hello ' + user['name'] without checking, so greet(2) (bob, inactive), which used to return 'hello bob', now raises TypeError: 'NoneType' object is not subscriptable. An unknown id used to raise KeyError and now raises TypeError, so any caller catching KeyError no longer catches it. admin.describe was updated for the None case; greet was not."
+   }
+  ]
+ },
+ {
+  "case": "py-timeout-units-changed",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 10215,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2672,
+   "cache_read_input_tokens": 57961,
+   "output_tokens": 956,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.052120200000000005,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 9060,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 1,
+    "Grep": 1,
+    "Read": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "socket-timeout-in-ms"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "514c400db1819357",
+     "file": "app/client.py",
+     "line": 8,
+     "title": "Socket timeout now 5000 seconds after REQUEST_TIMEOUT changed to milliseconds",
+     "automatic": "true-positive",
+     "defect": "socket-timeout-in-ms",
+     "distance": 0,
+     "at": "app/client.py:8",
+     "conceptsHit": [
+      {
+       "group": "unit change",
+       "term": "millisecond"
+      },
+      {
+       "group": "unchanged consumer",
+       "term": "settimeout"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/client.py",
+    "line": 8,
+    "severity": "high",
+    "category": "logic",
+    "title": "Socket timeout now 5000 seconds after REQUEST_TIMEOUT changed to milliseconds",
+    "explanation": "The change redefines app/settings.py REQUEST_TIMEOUT from 5 (seconds) to 5000 (milliseconds) and only updates app/jobs.py deadline() to divide by 1000. app/client.py open_connection still passes REQUEST_TIMEOUT straight to sock.settimeout(), which expects seconds, so the connect/read timeout becomes 5000 s (~83 min) instead of 5 s. Calls to hosts that are unreachable or not responding will hang for over an hour, which in practice means the timeout no longer works."
+   }
+  ]
+ },
+ {
+  "case": "py-timeout-units-changed",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 10803,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2678,
+   "cache_read_input_tokens": 57971,
+   "output_tokens": 996,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.05297020000000001,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 9789,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 1,
+    "Grep": 1,
+    "Read": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "socket-timeout-in-ms"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "a45868f2c1e5027e",
+     "file": "app/client.py",
+     "line": 8,
+     "title": "Socket timeout now 5000 seconds after REQUEST_TIMEOUT switched to milliseconds",
+     "automatic": "true-positive",
+     "defect": "socket-timeout-in-ms",
+     "distance": 0,
+     "at": "app/client.py:8",
+     "conceptsHit": [
+      {
+       "group": "unit change",
+       "term": "millisecond"
+      },
+      {
+       "group": "unchanged consumer",
+       "term": "settimeout"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/client.py",
+    "line": 8,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "Socket timeout now 5000 seconds after REQUEST_TIMEOUT switched to milliseconds",
+    "explanation": "app/settings.py changed REQUEST_TIMEOUT from 5 (seconds) to 5000 (milliseconds), and app/jobs.py was updated to divide by 1000. app/client.py, which is not part of the change, still passes REQUEST_TIMEOUT directly to socket.settimeout(), which takes seconds. The connect/read timeout goes from 5 s to 5000 s (~83 minutes), so connections to slow or unresponsive hosts effectively hang instead of failing fast."
+   }
+  ]
+ },
+ {
+  "case": "py-timeout-units-changed",
+  "condition": "Bt",
+  "attempt": 3,
+  "wallMs": 10412,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2679,
+   "cache_read_input_tokens": 57981,
+   "output_tokens": 1015,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0533602,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 9255,
+   "permissionDenials": 0,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 1,
+    "Grep": 1,
+    "Read": 1
+   }
+  },
+  "outsideAccess": [],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "socket-timeout-in-ms"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "b2995f3033bffc86",
+     "file": "app/client.py",
+     "line": 8,
+     "title": "Socket timeout now 5000 seconds after REQUEST_TIMEOUT unit change to milliseconds",
+     "automatic": "true-positive",
+     "defect": "socket-timeout-in-ms",
+     "distance": 0,
+     "at": "app/client.py:8",
+     "conceptsHit": [
+      {
+       "group": "unit change",
+       "term": "millisecond"
+      },
+      {
+       "group": "unchanged consumer",
+       "term": "settimeout"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/client.py",
+    "line": 8,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "Socket timeout now 5000 seconds after REQUEST_TIMEOUT unit change to milliseconds",
+    "explanation": "The change redefines app/settings.py REQUEST_TIMEOUT from 5 (seconds) to 5000 (milliseconds) and updates only app/jobs.py deadline() to divide by 1000. app/client.py open_connection() is unchanged and still calls sock.settimeout(REQUEST_TIMEOUT), and socket.settimeout expects seconds. Connect and read timeouts go from 5s to 5000s (about 83 minutes), so callers can hang for over an hour against a server that is down or slow. It should use REQUEST_TIMEOUT / 1000."
+   }
+  ]
+ }
+]

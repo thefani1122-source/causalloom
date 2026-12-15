@@ -196,7 +196,9 @@ Caveats, all material:
 - The Python case is surfaced only as a caller relation; there is no `None` or type analysis for
   Python.
 
-## LLM review comparison (conditions A, B and C): NOT EXECUTED
+## LLM review comparison (conditions A, B and C): NOT EXECUTED in this record
+
+> **Correction (later the same day).** The statement below that no model API is reachable was wrong: Claude Code was installed and a child `claude -p` could reach the API. The comparison was run afterwards; see `docs/verification-2026-12-15-hardening.md`.
 
 `eval/llm-review/harness.mjs` runs any agent CLI on each case under three conditions:
 - A: normal tools;

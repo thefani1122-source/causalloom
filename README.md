@@ -268,7 +268,8 @@ A passing test suite is not a proof that untested paths are correct. A zero-find
 ```bash
 npm test
 npm run bench -- --out bench-results /path/to/repo   # performance + retrieval benchmarks (see docs/verification-*.md)
-node eval/llm-review/harness.mjs --agent-cmd '<your agent command template>'   # A/B/C review evaluation
+node eval/llm-review/harness.mjs --agent-cmd '<your agent command template>'   # A/B/C review evaluation (results: docs/verification-2026-12-15-hardening.md)
+node eval/semantic-crosscheck.mjs <repo> --language python|rust   # compare call resolution with Pyright / rust-analyzer
 node src/cli.mjs map .
 node src/cli.mjs review . "review the entire repository" --json
 ```

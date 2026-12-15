@@ -84,6 +84,8 @@ export function promptFor(testCase, condition, { findingsVia = 'file' } = {}) {
   ];
   if (condition === 'A') lines.push('Use your normal tools to read and search the code. Do not execute code.');
   if (condition === 'B') lines.push('A CausalLoom MCP server is connected. Its tools give change analysis, impact on unchanged code, context packets and evidence-labelled relations; use them as evidence, not as verdicts. Do not execute code.');
+  // Ablation, reported separately: B with tool use required. Its prompt differs from B's by this sentence only.
+  if (condition === 'Bt') lines.push('A CausalLoom MCP server is connected. Its tools give change analysis, impact on unchanged code, context packets and evidence-labelled relations; use them as evidence, not as verdicts. Do not execute code. Call analyze_change before concluding, and use the other CausalLoom tools where they help.');
   if (condition === 'C') lines.push(`A CausalLoom MCP server is connected (use its tools as evidence, not verdicts). You may also run the tests (\`${testCase.testCommand}\`) and small scripts to reproduce suspected defects. Do not modify repository files; write scratch scripts outside the repository.`);
   return lines.join('\n');
 }

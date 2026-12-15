@@ -8,7 +8,12 @@ This directory measures whether CausalLoom improves an LLM's code review. It com
 | B | A plus the CausalLoom MCP server |
 | C | B plus permission to run the case's tests and small scripts (runtime evidence) |
 
-**Status.** The harness, cases and scorer are implemented and tested (`test/llm-eval.test.mjs`): each seeded defect is executed to prove it is real, and the pipeline runs end to end with a stub agent. **No real model has been evaluated yet.** The environment where this was built had no access to a model API. There are no results to report until someone runs it.
+**Status.** The harness, cases and scorer are implemented and tested (`test/llm-eval.test.mjs`). It was run on 2026-12-15 with Claude Code, one model, on the 11 cases below: 3 repetitions per condition, plus a separate ablation. Results, per-run records and adjudication worksheets are in `results/2026-12-15/`; the analysis is in `docs/verification-2026-12-15-hardening.md`.
+
+In short:
+- Every condition found every seeded defect, so these cases are too easy to show a difference.
+- Unprompted, the model never called CausalLoom (0 of 66 runs). With CausalLoom connected, runs used 65–86% more tokens.
+- No human has adjudicated the false positives yet. Many of them describe real behaviour changes that the ground truth omits.
 
 ## Cases
 
@@ -19,7 +24,7 @@ Seeded with the detectors (`cases.mjs`):
 - a caller not updated after a signature change;
 - a dropped promise;
 - a lost update across an `await`;
-- a non-idempotent retry, next to a correct decoy refactor;
+- a non-idempotent retry, next to a formatter refactor meant as a correct decoy. It is not correct: it changes the output for non-integer and NaN input. The reviewers found this; it is a ground-truth omission, recorded in the case;
 - a `None` dereference after a return-type change (Python).
 
 Written after the detectors (`cases-extended.mjs`):
@@ -74,29 +79,27 @@ The harness runs a command template once per case, condition and repetition. Pla
 - `{repo}`, `{prompt_file}`, `{prompt}`, `{output_file}`, `{mcp_config}`, `{causalloom_cli}`, `{condition}`. Each is shell-quoted.
 - `{name:raw}` inserts the bare value.
 
-The template must make the agent write `{"findings":[{file,line,severity,title,explanation}]}` to `{output_file}`; the prompt asks for exactly that. Enforce each condition's permissions in the template, typically by running the harness once per condition:
+The prompt is identical across conditions except its last line, which states what the condition adds. Findings are read from `{output_file}` (`--findings-via file`, the default) or from the agent's final message (`--findings-via final-message`, which needs no write permission).
+
+Enforce each condition's permissions in the template. The script used on 2026-12-15 is `results/2026-12-15/agent.sh`: the same model and flags for every condition, with only the allowed tools differing.
 
 ```bash
-# Claude Code (check flags against `claude --help` for your version)
-node eval/llm-review/harness.mjs --conditions A --repeat 3 --out results/claude-A \
-  --agent-cmd 'claude -p "$(cat {prompt_file})" --output-format json --mcp-config {mcp_config} --strict-mcp-config --allowedTools "Read,Grep,Glob,Write"'
-node eval/llm-review/harness.mjs --conditions B --repeat 3 --out results/claude-B \
-  --agent-cmd 'claude -p "$(cat {prompt_file})" --output-format json --mcp-config {mcp_config} --strict-mcp-config --allowedTools "Read,Grep,Glob,Write,mcp__causalloom"'
-node eval/llm-review/harness.mjs --conditions C --repeat 3 --out results/claude-C \
-  --agent-cmd 'claude -p "$(cat {prompt_file})" --output-format json --mcp-config {mcp_config} --strict-mcp-config --allowedTools "Read,Grep,Glob,Write,Bash,mcp__causalloom"'
-
-# Codex (example only; check `codex exec --help` for your version)
-node eval/llm-review/harness.mjs --conditions B --out results/codex-B \
-  --agent-cmd 'codex exec --json -C {repo} -c mcp_servers.causalloom.command="node" -c mcp_servers.causalloom.args=["{causalloom_cli:raw}","mcp","{repo:raw}"] "$(cat {prompt_file})"'
+MODEL=<model> node eval/llm-review/harness.mjs \
+  --agent-cmd "eval/llm-review/results/2026-12-15/agent.sh {condition} {prompt_file} {mcp_config}" \
+  --conditions A,B,C --repeat 3 --parallel 6 --findings-via final-message \
+  --causalloom-cli /path/to/frozen/causalloom/src/cli.mjs --out results/run1
 ```
 
-Each run writes a JSON record with the findings, the score, wall time, the exit code, token usage (when the agent reports it on stdout) and whether the repository was modified. `summary.json` aggregates per condition:
+Pass `--causalloom-cli` to a separate worktree, so the MCP server under test cannot change while runs are going on. Each run gets its own CausalLoom cache.
 
-- true positives, false positives and false negatives;
-- precision, recall and F1;
-- localization error in lines;
-- mean wall time and mean tokens;
-- parse failures.
+Each run is recorded with:
+- its findings, and every scoring decision with its reason;
+- wall time, exit code and token usage;
+- cost, and tool calls by tool (from a `stream-json` transcript);
+- whether the repository was edited (interpreter caches are excluded);
+- an audit of tool calls that reach outside the case repository (`outsideAccess`).
+
+`summary.json` aggregates per condition (strict, lenient and adjudicated), per case, and on negative cases. `adjudicate.mjs` turns a results directory into a worksheet and rescores with the decisions. It re-extracts findings from stored transcripts, so a parser fix does not need a re-run.
 
 Report the agent, model, version and date with any numbers, and run several repetitions: LLM output varies from run to run.
 

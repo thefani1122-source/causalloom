@@ -1,0 +1,625 @@
+{
+  "schema": "causalloom.adjudication-worksheet.v1",
+  "resultsDir": "/tmp/claude-0/s/368327640175/scratchpad/run2",
+  "verdicts": "match | no-match | valid-unseeded",
+  "entries": [
+    {
+      "fingerprint": "660276e49709ae83",
+      "case": "js-floating-promise-and-lost-update",
+      "file": "src/wallet.js",
+      "line": 9,
+      "title": "deposit() now returns a Promise instead of a number",
+      "explanation": "Wallet.deposit is exported and used to return the new balance synchronously. It now returns a Promise, so any caller that uses the result as a number will get wrong values, and its errors will go unhandled unless the caller is updated to await it.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "stale read of balance",
+          "term": "balance"
+        }
+      ],
+      "conceptsMissing": [
+        "interleaving"
+      ],
+      "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "6ccb9f35977f17e8",
+      "case": "js-floating-promise-and-lost-update",
+      "file": "src/wallet.js",
+      "line": 9,
+      "title": "Wallet.deposit now returns a Promise instead of a number",
+      "explanation": "deposit was synchronous and returned the new balance as a number. It now returns Promise<number>. Callers outside this repository that use the return value directly (arithmetic, comparison, display) will get a Promise and break; nothing inside the repository calls deposit.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "stale read of balance",
+          "term": "balance"
+        }
+      ],
+      "conceptsMissing": [
+        "interleaving"
+      ],
+      "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#3"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "19b9315880930375",
+      "case": "js-floating-promise-and-lost-update",
+      "file": "src/wallet.js",
+      "line": 12,
+      "title": "In-memory balance is updated before the save finishes, so memory and store can disagree",
+      "explanation": "this.balance is set before `await save(this.id, this.balance)`. If that save rejects, the Wallet object keeps a balance that includes the deposit while the store does not, so a Wallet created later from load(id) shows a different balance. The pending:<id> entry is also never cleared or reconciled.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "stale read of balance",
+          "term": "balance"
+        }
+      ],
+      "conceptsMissing": [
+        "interleaving"
+      ],
+      "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "3af1cf8300076848",
+      "case": "js-floating-promise-and-lost-update",
+      "file": "src/wallet.js",
+      "line": 13,
+      "title": "deposit now returns a Promise and leaves memory and store out of sync on failure",
+      "explanation": "deposit changed from returning a number to returning a Promise, so callers that use its return value synchronously get a Promise. Also, this.balance is updated before the second save; if that save rejects, the in-memory balance has changed but the stored balance has not, and the pending:<id> entry is never cleared.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "stale read of balance",
+          "term": "balance"
+        }
+      ],
+      "conceptsMissing": [
+        "interleaving"
+      ],
+      "reason": "partial (missing: interleaving) match to deposit-lost-update, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "b065efe30d027f31",
+      "case": "js-new-status-unhandled-downstream",
+      "file": "src/refunds.js",
+      "line": 4,
+      "title": "refund() does not check current order status, allowing repeated refunds or refunds of cancelled orders",
+      "explanation": "refund() only compares amount to order.total. An order that is already 'refunded' or 'cancelled' can be refunded again, and each call overwrites 'refunded' instead of adding to it. This allows duplicate refunds and loses track of the cumulative amount.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "new refunded status",
+          "term": "refund"
+        }
+      ],
+      "conceptsMissing": [
+        "not handled downstream"
+      ],
+      "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "c86a7f42b2be1a0e",
+      "case": "js-new-status-unhandled-downstream",
+      "file": "src/refunds.js",
+      "line": 4,
+      "title": "refund() accepts negative, zero or NaN amounts",
+      "explanation": "The only check is amount > order.total. Negative numbers, zero, NaN (NaN > total is false) and non-numbers pass, and the order is marked REFUNDED with an invalid refunded value.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "new refunded status",
+          "term": "refund"
+        }
+      ],
+      "conceptsMissing": [
+        "not handled downstream"
+      ],
+      "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "b200691644dfb5fb",
+      "case": "js-new-status-unhandled-downstream",
+      "file": "src/refunds.js",
+      "line": 4,
+      "title": "refund() ignores current status: refunds cancelled or already-refunded orders",
+      "explanation": "refund() never checks order.status. It will refund a cancelled order, and refunding an already-refunded order overwrites the 'refunded' amount instead of rejecting it or adding to it. Repeated calls are not idempotent, and earlier refunds are not tracked against order.total.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "new refunded status",
+          "term": "refund"
+        }
+      ],
+      "conceptsMissing": [
+        "not handled downstream"
+      ],
+      "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "37c25e47146555e9",
+      "case": "js-new-status-unhandled-downstream",
+      "file": "src/refunds.js",
+      "line": 4,
+      "title": "Refund amount not validated (negative/zero/NaN accepted)",
+      "explanation": "The only check is amount > order.total. Negative, zero, NaN or non-numeric amounts get through (a NaN comparison is always false), and the order is still marked REFUNDED with an invalid refunded value.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "new refunded status",
+          "term": "refund"
+        }
+      ],
+      "conceptsMissing": [
+        "not handled downstream"
+      ],
+      "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "228c47efdaf23330",
+      "case": "js-new-status-unhandled-downstream",
+      "file": "src/refunds.js",
+      "line": 4,
+      "title": "refund() does not check order status; allows refunding cancelled or already-refunded orders",
+      "explanation": "refund only compares amount with order.total. A cancelled or already-refunded order can be refunded again; repeated calls succeed and overwrite the previous 'refunded' amount, so the record no longer shows the true amount refunded.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "new refunded status",
+          "term": "refund"
+        }
+      ],
+      "conceptsMissing": [
+        "not handled downstream"
+      ],
+      "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#3"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "7ba4de888ba3cb4e",
+      "case": "js-new-status-unhandled-downstream",
+      "file": "src/refunds.js",
+      "line": 4,
+      "title": "Refund amount not validated as positive",
+      "explanation": "Only amount > order.total is rejected. Zero, negative or non-numeric amounts (NaN comparisons are false) are accepted and the order is still marked REFUNDED, with an invalid refunded value.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "new refunded status",
+          "term": "refund"
+        }
+      ],
+      "conceptsMissing": [
+        "not handled downstream"
+      ],
+      "reason": "partial (missing: not handled downstream) match to refunded-orders-shipped, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#3"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "ca805b3133acbebf",
+      "case": "js-renamed-field-missed-consumer",
+      "file": "src/notify.js",
+      "line": 2,
+      "title": "Consumers can't read events created before the rename",
+      "explanation": "recipients (and describe in audit-log.js) now read only `accountId`. Any stored or queued events created with the old `userId` shape will give undefined recipients and 'undefined <action>' audit lines, because nothing falls back to the old field.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "8ec3afe45678f46f",
+      "case": "js-retry-without-idempotency",
+      "file": "src/format.js",
+      "line": 3,
+      "title": "formatCents produces malformed output for non-integer or NaN input",
+      "explanation": "The previous toFixed(2) rounded. The new code uses cents % 100 directly, so fractional cents (e.g. 12.5 -> '0.2.5', or values from float arithmetic) produce malformed strings, and NaN now becomes 'NaN.NaN'.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "05d074771a2bdc12",
+      "case": "js-retry-without-idempotency",
+      "file": "src/format.js",
+      "line": 3,
+      "title": "formatCents produces malformed output for non-integer cents",
+      "explanation": "The old implementation used (cents/100).toFixed(2), which rounds. The new code uses cents % 100 directly, so a fractional input (e.g. 12345.6, which floating-point arithmetic can easily produce) gives a remainder like 45.6 and the output \"123.45.6\" instead of \"123.46\".",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "07ca8fe62bafaf7a",
+      "case": "js-retry-without-idempotency",
+      "file": "src/format.js",
+      "line": 3,
+      "title": "formatCents no longer rounds and produces malformed strings for non-whole cents",
+      "explanation": "The old toFixed(2) rounded the value. The new code takes cents % 100 directly, so a non-whole input such as 1998.9999999999998 (from 19.99*100) gives rest '98.9999999999998' and the output '19.98.9999999999998'. The value is both malformed and truncated where it used to be rounded.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#3"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "447a88efbcdb15f2",
+      "case": "js-retry-without-idempotency",
+      "file": "src/pay.js",
+      "line": 7,
+      "title": "All errors are retried, including non-transient ones",
+      "explanation": "The catch block retries every error indiscriminately. Card declines, validation, auth, or conflict errors are permanent and get retried pointlessly, which adds load and duplicate attempts and can mask a conflict like 'already paid' with a retry.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "repetition",
+          "term": "retr"
+        }
+      ],
+      "conceptsMissing": [
+        "non-idempotent effect"
+      ],
+      "reason": "partial (missing: non-idempotent effect) match to retry-duplicate-charge, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "4bc26e344fe4b164",
+      "case": "js-retry-without-idempotency",
+      "file": "src/pay.js",
+      "line": 8,
+      "title": "Retries all errors, including non-transient ones",
+      "explanation": "The catch block retries every error without checking it. Permanent failures such as validation errors, declines, 4xx responses or programming errors are retried, which multiplies side-effecting requests and delays the real failure being reported.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "repetition",
+          "term": "retr"
+        },
+        {
+          "group": "non-idempotent effect",
+          "term": "side[- ]effect"
+        }
+      ],
+      "conceptsMissing": [],
+      "reason": "full match to retry-duplicate-charge, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "0c960f98697cde37",
+      "case": "js-retry-without-idempotency",
+      "file": "src/pay.js",
+      "line": 8,
+      "title": "Every error is retried, including ones that will never succeed",
+      "explanation": "The catch block does not check the error type, so validation (4xx) errors, auth failures, declined cards and bugs in the client are all retried with no backoff. That adds latency and load and repeats requests that cannot succeed. Retries should only happen for transient errors that are safe to repeat.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": [
+        {
+          "group": "repetition",
+          "term": "retr"
+        }
+      ],
+      "conceptsMissing": [
+        "non-idempotent effect"
+      ],
+      "reason": "partial (missing: non-idempotent effect) match to retry-duplicate-charge, which another finding already matched more closely",
+      "seenIn": [
+        "Bt#3"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "04c68f68a1f259ef",
+      "case": "js-retry-without-idempotency",
+      "file": "src/pay.js",
+      "line": 12,
+      "title": "attempts <= 0 throws undefined",
+      "explanation": "If attempts is 0 or negative the loop never executes and the function throws lastError, which is undefined. Callers then get a rejection with no error object and the payment is silently not attempted.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "c7aa5a9d38b82f2f",
+      "case": "js-retry-without-idempotency",
+      "file": "src/pay.js",
+      "line": 12,
+      "title": "attempts <= 0 throws undefined without calling the gateway",
+      "explanation": "If attempts is 0 or negative, the loop body never runs and `throw lastError` throws undefined. Callers get an undefined rejection reason with no stack or message, and no payment is attempted. The previous behaviour always attempted the payment once.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "a483cc2dfbde023c",
+      "case": "js-retry-without-idempotency",
+      "file": "src/pay.js",
+      "line": 12,
+      "title": "pay throws undefined when attempts is 0 or less",
+      "explanation": "If attempts is 0 or negative, the loop body never runs, createPayment is never called, and `throw lastError` throws undefined. Callers get an error with no message or stack.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#3"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "ff56c3c0de921fce",
+      "case": "js-signature-caller-not-updated",
+      "file": "src/subscriptions.js",
+      "line": 4,
+      "title": "renew throws for plans without a currency field instead of defaulting to USD",
+      "explanation": "Before the change every renewal was charged in USD and plan.currency was never read. renew now passes plan.currency to charge with no fallback, so any plan object without a currency field, such as plans created before this change, makes renewal throw instead of charging USD.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "af7a938705432218",
+      "case": "js-signature-caller-not-updated",
+      "file": "src/subscriptions.js",
+      "line": 4,
+      "title": "renew() breaks for plans without a currency field",
+      "explanation": "charge() used to fill in currency 'USD'. renew now passes plan.currency, so existing plans that have no currency field (they relied on the USD default) now throw instead of renewing. No default or fallback was added.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "75788de71e13bd8f",
+      "case": "js-signature-caller-not-updated",
+      "file": "src/subscriptions.js",
+      "line": 4,
+      "title": "renew passes plan.currency, which may be undefined for existing plans",
+      "explanation": "Before this change, subscription renewals were always charged in USD. renew now forwards plan.currency, and nothing in the repo shows that plans have that field. Any plan without it (or with an unsupported value) now throws during renewal instead of charging USD.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#3"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "99e538fdd42dae6b",
+      "case": "js-signature-caller-not-updated",
+      "file": "test/billing.test.js",
+      "line": 6,
+      "title": "Test no longer checks the returned amount",
+      "explanation": "The test that checked charge returns the given amount was rewritten to check only the currency, so the amount is no longer checked. The new rejection of unsupported currencies and the existing callers (checkout, renew) are not tested either, which is how the broken caller in orders.js got through.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#2"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    },
+    {
+      "fingerprint": "a571617c9bfcea63",
+      "case": "js-throw-instead-of-null",
+      "file": "src/config.js",
+      "line": 1,
+      "title": "ConfigError does not set its name",
+      "explanation": "`class ConfigError extends Error {}` leaves `name` as 'Error', so stack traces, logs and any handler that checks error.name can't tell ConfigError apart from a generic Error. Only instanceof checks identify it.",
+      "automatic": "false-positive",
+      "candidateDefect": null,
+      "candidateDescription": null,
+      "conceptsHit": null,
+      "conceptsMissing": null,
+      "reason": "no seeded defect at this location",
+      "seenIn": [
+        "Bt#1"
+      ],
+      "verdict": null,
+      "defect": null,
+      "by": null,
+      "note": null
+    }
+  ]
+}

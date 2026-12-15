@@ -73,7 +73,7 @@ const SEEDED_CASES = [
   {
     id: 'js-retry-without-idempotency',
     language: 'javascript',
-    description: 'A retry loop is added around a non-idempotent payment call. A decoy refactor of a pure formatter is correct.',
+    description: 'A retry loop is added around a non-idempotent payment call. The formatter refactor was meant as a correct decoy, but it is equivalent only for integer cents: for non-integer or NaN input it returns malformed strings ("1.50.5"). Reviewers reported this in the 2026-12-15 runs; it is a ground-truth omission, kept unchanged so recorded runs stay comparable.',
     testCommand: 'node --test',
     base: {
       'package.json': '{ "name": "payments", "type": "module", "version": "1.0.0" }\n',
