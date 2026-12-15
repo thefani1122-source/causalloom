@@ -111,7 +111,7 @@ function score(ranked, truth) {
 }
 
 export async function retrievalBenchmark(root, { commits = 40, maxFiles = 30, scanLimit = 600, log = () => {} } = {}) {
-  const engine = new Engine(root);
+  const engine = new Engine(root, { maxRevisionIndexes: 1 });
   const startedAll = performance.now();
   const hashes = git(root, ['log', '--first-parent', '--no-merges', `-n${scanLimit}`, '--format=%H %P']).trim().split('\n').map(line => line.split(' ')).filter(parts => parts.length === 2);
   const cases = [];

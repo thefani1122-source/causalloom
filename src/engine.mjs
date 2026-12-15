@@ -20,16 +20,22 @@ import { loadAdapters } from './languages/registry.mjs';
 import { describeSnapshot, takeSnapshot } from './snapshot.mjs';
 import { readProjectConfig } from './workspace.mjs';
 
+const MAX_CHANGE_SETS = 8;
+
 export class Engine {
   /**
    * @param {string} root repository root
-   * @param {{ cacheDir?: string|false }} options cacheDir=false keeps everything in memory
+   * @param {{ cacheDir?: string|false, maxRevisionIndexes?: number }} options
+   *   cacheDir=false keeps everything in memory. maxRevisionIndexes bounds how many committed
+   *   revisions stay indexed in memory (each costs about as much as the working-tree index; on a
+   *   2,400-file TypeScript repository that is over 1 GB). Default 2: the base and head of one PR.
    */
-  constructor(root, { cacheDir } = {}) {
+  constructor(root, { cacheDir, maxRevisionIndexes = 2 } = {}) {
     this.root = root;
     this.cache = new FactsCache({ root: cacheDir, repository: root });
     this.index = null;
     this.revisionIndexes = new Map();
+    this.maxRevisionIndexes = Math.max(1, maxRevisionIndexes);
     this.changeSets = new Map();
     this.taint = null;
     this.coverage = new Map();
@@ -37,6 +43,7 @@ export class Engine {
     this.refreshing = null;
     this.changeSetCounter = 0;
     this.staleChangeSets = new Set();
+    this.evictedChangeSets = new Set();
     this.hypotheses = new Map();
     this.hypothesisCounter = 0;
   }
@@ -68,10 +75,15 @@ export class Engine {
 
   /** Index of a committed revision (head of a PR) without touching the working tree. */
   async indexAtRevision(revision) {
-    if (this.revisionIndexes.has(revision)) return this.revisionIndexes.get(revision);
+    if (this.revisionIndexes.has(revision)) {
+      const hit = this.revisionIndexes.get(revision);
+      this.revisionIndexes.delete(revision);
+      this.revisionIndexes.set(revision, hit);
+      return hit;
+    }
+    while (this.revisionIndexes.size >= this.maxRevisionIndexes) this.revisionIndexes.delete(this.revisionIndexes.keys().next().value);
     const snapshot = snapshotAtRevision(this.root, revision);
     const index = await CodeIndex.build(snapshot, { cache: this.cache, previous: this.index });
-    if (this.revisionIndexes.size > 4) this.revisionIndexes.delete(this.revisionIndexes.keys().next().value);
     this.revisionIndexes.set(revision, index);
     return index;
   }
@@ -86,6 +98,12 @@ export class Engine {
     changeSet.id = `c${++this.changeSetCounter}`;
     Object.defineProperty(changeSet, 'index', { value: index, enumerable: false });
     this.changeSets.set(key, changeSet);
+    // A change set keeps its head index alive, so the number kept is bounded too.
+    while (this.changeSets.size > MAX_CHANGE_SETS) {
+      const [oldestKey, oldest] = this.changeSets.entries().next().value;
+      this.changeSets.delete(oldestKey);
+      this.evictedChangeSets.add(oldest.id);
+    }
     return { changeSet, index };
   }
 
@@ -96,6 +114,7 @@ export class Engine {
 
   findChangeSet(id) {
     const found = [...this.changeSets.values()].find(changeSet => changeSet.id === id) ?? null;
+    if (!found && this.evictedChangeSets.has(id)) throw new Error(`Change set ${id} was dropped from memory (only the ${MAX_CHANGE_SETS} most recent are kept); call analyze_change again.`);
     if (!found && this.staleChangeSets.has(id)) throw new Error(`Change set ${id} described the working tree before it changed; call analyze_change again for a current change set.`);
     return found;
   }

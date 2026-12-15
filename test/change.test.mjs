@@ -69,6 +69,24 @@ test('working-tree change sets go stale when files change; committed heads do no
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('revision indexes and change sets kept in memory are bounded', async () => {
+  const root = await repoWithChange();
+  try {
+    const engine = new Engine(root, { cacheDir: false, maxRevisionIndexes: 1 });
+    const head = await engine.indexAtRevision('HEAD');
+    assert.equal(await engine.indexAtRevision('HEAD'), head, 'a cached revision is reused');
+    await engine.indexAtRevision('main');
+    assert.equal(engine.revisionIndexes.size, 1);
+    assert.notEqual(await engine.indexAtRevision('HEAD'), head, 'the older revision was evicted');
+    const first = (await engine.changeSet({ base: 'main', head: 'HEAD' })).changeSet;
+    // Distinct cache keys: the same base spelled nine ways.
+    const bases = ['main', 'main~0', 'main^0', 'main~0^0', 'main^0~0', 'main~0~0', 'main^0^0', 'main~0^0~0', 'main^0~0^0'];
+    for (const base of bases) await engine.changeSet({ base, head: 'HEAD', useMergeBase: false });
+    assert.ok(engine.changeSets.size <= 8);
+    assert.throws(() => engine.findChangeSet(first.id), /dropped from memory/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('Python changes are classified with the syntactic adapter on both sides of the diff', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'causalloom-pychange-'));
   try {
