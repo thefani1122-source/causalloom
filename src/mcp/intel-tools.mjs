@@ -135,6 +135,13 @@ const paginate = (items, { limit, offset = 0 }) => ({ items: items.slice(offset,
 const MAX_SIGNATURE_CHARS = 400;
 const clip = text => typeof text === 'string' && text.length > MAX_SIGNATURE_CHARS ? `${text.slice(0, MAX_SIGNATURE_CHARS)}… [${text.length} chars; read_source for the full text]` : text;
 
+function describeRestore(state) {
+  if (!state) return { status: 'none' };
+  if (state.status === 'restored') return { ...state, meaning: 'Hypotheses and coverage from an earlier server session on this exact change set (same effective base, head and head snapshot) were restored.' };
+  if (state.status === 'stale') return { ...state, meaning: 'Saved review state exists for this base and head but a different head snapshot; it was not restored and was kept aside.' };
+  return state;
+}
+
 function compactSymbol(symbol) {
   return {
     id: symbol.id, name: symbol.qualifiedName, kind: symbol.kind, file: symbol.file, status: symbol.status, changes: symbol.changes,
@@ -179,7 +186,7 @@ export class IntelTools {
     throw new Error(`Unknown symbol id ${symbolId} in the current snapshot. Symbol ids survive edits that keep file, qualified name and kind; use find_symbols to look it up again.`);
   }
 
-  #explore(kind, id, detail) { this.engine.markExplored(kind, id, detail); }
+  #explore(env, kind, id, detail = {}) { this.engine.markExplored(kind, id, detail, env?.changeSet ?? null); }
 
   async call(name, args, { signal } = {}) {
     this.signal = signal;
@@ -232,7 +239,7 @@ export class IntelTools {
     const symbol = index.symbols.get(args.symbolId);
     const limit = args.limit ?? 40;
     const offset = args.offset ?? 0;
-    this.#explore('symbol', symbol.id, { via: `relations:${args.relation}` });
+    this.#explore(env, 'symbol', symbol.id, { via: `relations:${args.relation}` });
     const base = { snapshot: index.snapshot.id, symbol: index.brief(symbol.id), relation: args.relation };
     switch (args.relation) {
       case 'callers': {
@@ -283,7 +290,7 @@ export class IntelTools {
       file = symbol.file;
       start = Math.max(1, symbol.startLine - (args.contextLines ?? 0));
       end = symbol.endLine + (args.contextLines ?? 0);
-      this.#explore('symbol', symbol.id, { via: 'read_source' });
+      this.#explore(env, 'symbol', symbol.id, { via: 'read_source' });
     } else if (!file || !start || !end) throw new Error('Give symbolId, or path with startLine and endLine.');
     let content = index.snapshot.contents[file];
     if (content === undefined && index !== env.working) { index = env.working; content = index.snapshot.contents[file]; }
@@ -313,6 +320,7 @@ export class IntelTools {
       units: units.slice(0, 80), ...(units.length > 80 ? { moreUnits: units.length - 80 } : {}),
       suggestedOrder: { units: order.slice(0, 80), basis: 'source before config before tests; interface/API changes first; then size. A reading order, not a priority judgement.' },
       notes: changeSet.notes, method: changeSet.method,
+      reviewState: describeRestore(changeSet.reviewState),
       next: 'list_changes for symbols/files, get_context {unit} or {symbolIds} to read a unit, change_impact for unchanged code affected.'
     };
   }
@@ -342,7 +350,7 @@ export class IntelTools {
       const unit = changeSet?.units.find(item => item.id === args.unit);
       if (!unit) throw new Error(`Unknown review unit ${args.unit}; call analyze_change first.`);
       targets = changeSet.symbols.filter(symbol => unit.files.includes(symbol.file) && symbol.status !== 'formatting-only');
-      this.#explore('unit', `${changeSet.id}:${unit.id}`);
+      this.#explore(env, 'unit', `${changeSet.id}:${unit.id}`);
     }
     for (const id of args.symbolIds ?? []) {
       const changed = changeSet?.symbols.find(symbol => symbol.id === id);
@@ -359,7 +367,7 @@ export class IntelTools {
     if (!targets.length) return { changeSetId: env.changeSet?.id, targets: [], note: 'No changed non-test symbols (or only additions/formatting) to trace. Added symbols have no existing callers in the base.' };
     const started = performance.now();
     const impact = await this.engine.impact(env.index, env.changeSet, targets, { maxDepth: args.maxDepth ?? 3, limit: args.limit ?? 60 });
-    for (const target of targets) this.#explore('symbol', target.id, { via: 'change_impact' });
+    for (const target of targets) this.#explore(env, 'symbol', target.id, { via: 'change_impact' });
     return { changeSetId: env.changeSet?.id ?? null, snapshot: env.index.snapshot.id, elapsedMs: Math.round(performance.now() - started), ...impact };
   }
 
@@ -376,8 +384,8 @@ export class IntelTools {
     const packet = await buildContextPacket({ index, engine: this.engine, changeSet: index === env.index ? env.changeSet : null }, {
       symbols: args.symbolIds, unit: args.unit, file: args.path, lines: args.path ? [args.startLine ?? 1, args.endLine ?? Number.MAX_SAFE_INTEGER] : undefined
     }, { depth: args.depth ?? 'direct', budgetChars: args.budgetChars ?? 24_000, includeArchitecture: args.includeArchitecture ?? false });
-    for (const target of packet.targets ?? []) this.#explore('symbol', target.id, { via: `context:${packet.depth}` });
-    if (args.unit) this.#explore('unit', `${env.changeSet.id}:${args.unit}`, { via: `context:${packet.depth}` });
+    for (const target of packet.targets ?? []) this.#explore(env, 'symbol', target.id, { via: `context:${packet.depth}` });
+    if (args.unit) this.#explore(env, 'unit', `${env.changeSet.id}:${args.unit}`, { via: `context:${packet.depth}` });
     return packet;
   }
 
@@ -388,7 +396,7 @@ export class IntelTools {
     const symbolIds = targets.map(target => target.id).slice(0, 40);
     const index = symbolIds.some(id => env.index.symbols.has(id)) ? env.index : env.working;
     const result = await investigate({ index, engine: this.engine, changeSet: index === env.index ? env.changeSet : null }, args.concern, symbolIds, { limit: args.limit ?? 40 });
-    for (const id of symbolIds) this.#explore('symbol', id, { via: `investigate:${args.concern}` });
+    for (const id of symbolIds) this.#explore(env, 'symbol', id, { via: `investigate:${args.concern}` });
     return { changeSetId: env.changeSet?.id ?? null, ...result, ...(targets.length > 40 ? { note: `Investigated the first 40 of ${targets.length} symbols; pass symbolIds to choose.` } : {}) };
   }
 
@@ -410,8 +418,11 @@ export class IntelTools {
       concern: args.concern ?? existing?.concern ?? null, status: args.status, evidence: merged, updated: now,
       changeSetId: args.changeSetId ?? existing?.changeSetId ?? this.engine.latestChangeSet()?.id ?? null
     });
-    this.engine.hypotheses.set(record.id, record);
-    return { recorded: record, note: 'Stored for this server session only. Evidence classes are kept as given; runtime evidence is the reviewer\'s report, not CausalLoom\'s.' };
+    if (!record.changeSetId) record.snapshot = existing?.snapshot ?? this.engine.index?.snapshot.id ?? null;
+    if (record.changeSetId && !this.engine.findChangeSetQuietly(record.changeSetId)) this.engine.findChangeSet(record.changeSetId); // throws for stale/dropped handles
+    this.engine.saveHypothesis(record);
+    const persisted = this.engine.reviewState.enabled;
+    return { recorded: record, note: `${persisted ? 'Saved with ' + (record.changeSetId ? 'the change set identity (effective base commit, head, head snapshot)' : `snapshot ${record.snapshot}`) + '; restored after a server restart only onto that identity.' : 'Kept in memory only (persistence disabled).'} Evidence classes are kept as given; runtime evidence is the reviewer's report, not CausalLoom's.` };
   }
 
   async tool_review_coverage(args) {
@@ -450,7 +461,8 @@ export class IntelTools {
         filesNotAnalyzed: notAnalyzed.slice(0, 30),
         syntacticOnlyLanguages: syntacticOnly.length ? { languages: syntacticOnly, meaning: 'call resolution in these files is binding/name based, not type-checked' } : undefined
       },
-      meaning: '"examined" means a tool returned context for the item in this session; it does not mean the item was reviewed well or is correct.'
+      persistence: { enabled: this.engine.reviewState.enabled, restore: describeRestore(changeSet.reviewState) },
+      meaning: '"examined" means a tool returned context for the item, in this session or in an earlier session on the identical change set (restored); it does not mean the item was reviewed well or is correct.'
     };
   }
 }

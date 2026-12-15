@@ -26,7 +26,6 @@ See [architecture.md](./architecture.md) and the measurements in [verification-2
 - Semantic resolution for Python and Rust through pyright and rust-analyzer as optional external processes.
 - Go and Java adapters.
 - Make source-to-effect analysis incremental, so whole-repository data flow is feasible on large repositories. Today it runs scoped to a bounded neighbourhood.
-- Persist review coverage and hypotheses across server restarts.
 - Larger and more realistic review-evaluation cases taken from real regressions.
 - Load declaration types of dependencies from `node_modules` when present, so calls into `rxjs`, `reflect-metadata` and the like resolve as external instead of unresolved (2,747 of 3,478 unresolved source calls on nest).
 - Narrow TypeScript invalidation: a token change in a hub file re-extracts every dependent file (1,780 files, about 5.8 s on nest). Comparing exported declaration shapes before invalidating would bound this to files whose imported types changed.

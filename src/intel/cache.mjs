@@ -35,6 +35,7 @@ export class FactsCache {
     this.enabled = root !== false;
     this.repoKey = createHash('sha256').update(path.resolve(repository)).digest('hex').slice(0, 16);
     this.dir = this.enabled ? path.join(root ?? defaultCacheRoot(), 'v1', this.repoKey) : null;
+    this.reviewStateDir = this.enabled ? path.join(root ?? defaultCacheRoot(), 'review-state', 'v1', this.repoKey) : null;
     this.stats = { hits: 0, misses: 0, writes: 0, corrupt: 0, writeErrors: 0 };
   }
 

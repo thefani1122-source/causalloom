@@ -295,5 +295,13 @@ deliberate: flows that leave the neighbourhood are not seen, and the
   silent. `change_impact` lists at most `limit` targets (widest reach first,
   total in `targetsSummary`). Listings clip signatures longer than 400
   characters, because a type's signature includes its body.
-- **Session state is per server process.** Change sets, coverage and hypotheses
-  live in memory. Restarting the server clears them. The facts cache persists.
+- **Review state persists, bound to an exact identity.** Change sets live in
+  memory. Hypotheses and coverage are also written, atomically, next to the facts
+  cache (`review-state/v1/<repo>/`, `src/review-state.mjs`). A change set's state
+  is keyed by its effective base commit and head, and records the head snapshot
+  id. After a restart, `analyze_change` restores it only when all three match
+  (`reviewState.status: restored`). State for a different working-tree snapshot
+  is reported as `stale`, kept aside as `*.stale-*.json` and not applied.
+  Hypotheses recorded without a change set are restored only onto the identical
+  working-tree snapshot. Unreadable files are reported as `unreadable` and
+  ignored. Two processes writing the same file: the last writer wins.

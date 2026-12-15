@@ -19,6 +19,7 @@ import { CodeIndex } from './intel/code-index.mjs';
 import { loadAdapters } from './languages/registry.mjs';
 import { describeSnapshot, takeSnapshot } from './snapshot.mjs';
 import { readProjectConfig } from './workspace.mjs';
+import { ReviewStateStore } from './review-state.mjs';
 
 const MAX_CHANGE_SETS = 8;
 
@@ -33,6 +34,9 @@ export class Engine {
   constructor(root, { cacheDir, maxRevisionIndexes = 2 } = {}) {
     this.root = root;
     this.cache = new FactsCache({ root: cacheDir, repository: root });
+    this.reviewState = new ReviewStateStore({ dir: this.cache.reviewStateDir, repository: root });
+    this.restoredSnapshots = new Set();
+    this.lastSnapshotRestore = null;
     this.index = null;
     this.revisionIndexes = new Map();
     this.maxRevisionIndexes = Math.max(1, maxRevisionIndexes);
@@ -63,6 +67,7 @@ export class Engine {
       const index = await CodeIndex.build(snapshot, { previous, cache: this.cache, signal });
       this.index = index;
       this.publicFiles = packagePublicFiles(index);
+      this.#restoreSnapshot(snapshot.id);
       if (previous && previous.snapshot.id !== snapshot.id) {
         // Change sets whose head is the working tree are stale now; committed heads are not.
         for (const [key, changeSet] of this.changeSets) if (changeSet.comparison.head.ref === WORKTREE) { this.changeSets.delete(key); this.staleChangeSets.add(changeSet.id); }
@@ -97,7 +102,9 @@ export class Engine {
     const changeSet = analyzeChange({ root: this.root, index, adapters: byLanguage, base, head, useMergeBase });
     changeSet.id = `c${++this.changeSetCounter}`;
     Object.defineProperty(changeSet, 'index', { value: index, enumerable: false });
+    Object.defineProperty(changeSet, 'coverage', { value: new Map(), enumerable: false });
     this.changeSets.set(key, changeSet);
+    changeSet.reviewState = this.#restoreChangeSet(changeSet);
     // A change set keeps its head index alive, so the number kept is bounded too.
     while (this.changeSets.size > MAX_CHANGE_SETS) {
       const [oldestKey, oldest] = this.changeSets.entries().next().value;
@@ -173,10 +180,72 @@ export class Engine {
   }
 
   /** Record that the agent expanded an item (for review coverage). */
-  markExplored(kind, id, detail = {}) {
+  markExplored(kind, id, detail = {}, changeSet = null) {
     const key = `${kind}:${id}`;
     const existing = this.coverage.get(key);
-    this.coverage.set(key, { kind, id, count: (existing?.count ?? 0) + 1, last: new Date().toISOString(), ...detail });
+    const entry = { kind, id, count: (existing?.count ?? 0) + 1, last: new Date().toISOString(), ...detail };
+    this.coverage.set(key, entry);
+    if (changeSet?.coverage) {
+      // Unit keys carry the session handle (c1:u3); stored without it so they survive a restart.
+      const scopedId = kind === 'unit' ? id.slice(id.indexOf(':') + 1) : id;
+      changeSet.coverage.set(`${kind}:${scopedId}`, { ...entry, id: scopedId });
+      this.persistReviewState(changeSet);
+    }
+  }
+
+  /** Record (or update) a hypothesis and persist it with its change set or snapshot. */
+  saveHypothesis(record) {
+    this.hypotheses.set(record.id, record);
+    const changeSet = record.changeSetId ? this.findChangeSetQuietly(record.changeSetId) : null;
+    if (changeSet) this.persistReviewState(changeSet);
+    else if (this.index) this.#persistSnapshotState(this.index.snapshot.id);
+  }
+
+  findChangeSetQuietly(id) {
+    return [...this.changeSets.values()].find(changeSet => changeSet.id === id) ?? null;
+  }
+
+  persistReviewState(changeSet) {
+    const hypotheses = [...this.hypotheses.values()].filter(item => item.changeSetId === changeSet.id).map(item => ({ ...item, changeSetId: null }));
+    this.reviewState.save(ReviewStateStore.changeSetIdentity(changeSet), { hypotheses, coverage: [...changeSet.coverage.values()], handle: changeSet.id });
+  }
+
+  #persistSnapshotState(snapshotId) {
+    const hypotheses = [...this.hypotheses.values()].filter(item => !item.changeSetId && item.snapshot === snapshotId);
+    this.reviewState.save(ReviewStateStore.snapshotIdentity(snapshotId), { hypotheses, coverage: [], handle: null });
+  }
+
+  #adoptHypothesis(saved, changeSetId) {
+    let id = saved.id;
+    if (this.hypotheses.has(id)) id = `h${++this.hypothesisCounter}`;
+    const number = Number(/^h(\d+)$/.exec(id)?.[1] ?? 0);
+    if (number > this.hypothesisCounter) this.hypothesisCounter = number;
+    const record = { ...saved, id, changeSetId, restored: { from: 'disk', ...(id !== saved.id ? { previousId: saved.id } : {}) } };
+    this.hypotheses.set(id, record);
+    return record;
+  }
+
+  #restoreChangeSet(changeSet) {
+    const result = this.reviewState.load(ReviewStateStore.changeSetIdentity(changeSet));
+    if (result.status !== 'restored') return { status: result.status, ...(result.detail ? { detail: result.detail } : {}) };
+    const { state } = result;
+    for (const saved of state.hypotheses ?? []) this.#adoptHypothesis(saved, changeSet.id);
+    for (const entry of state.coverage ?? []) {
+      changeSet.coverage.set(`${entry.kind}:${entry.id}`, entry);
+      const globalId = entry.kind === 'unit' ? `${changeSet.id}:${entry.id}` : entry.id;
+      const existing = this.coverage.get(`${entry.kind}:${globalId}`);
+      this.coverage.set(`${entry.kind}:${globalId}`, { ...entry, id: globalId, count: (existing?.count ?? 0) + entry.count, restored: true });
+    }
+    return { status: 'restored', savedAt: state.savedAt, previousHandle: state.handle, hypotheses: state.hypotheses?.length ?? 0, coverage: state.coverage?.length ?? 0 };
+  }
+
+  /** Hypotheses recorded without a change set come back only onto the identical snapshot. */
+  #restoreSnapshot(snapshotId) {
+    if (this.restoredSnapshots.has(snapshotId)) return;
+    this.restoredSnapshots.add(snapshotId);
+    const result = this.reviewState.load(ReviewStateStore.snapshotIdentity(snapshotId));
+    if (result.status === 'restored') for (const saved of result.state.hypotheses ?? []) this.#adoptHypothesis(saved, null);
+    this.lastSnapshotRestore = { snapshot: snapshotId, status: result.status, ...(result.status === 'restored' ? { hypotheses: result.state.hypotheses?.length ?? 0, savedAt: result.state.savedAt } : {}) };
   }
 
   describe() {

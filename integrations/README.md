@@ -32,7 +32,7 @@ The stdio MCP server exposes 17 read-only tools.
 
 **Setup.** For Codex, merge [`codex/config.toml.example`](./codex/config.toml.example) into `~/.codex/config.toml`. For Claude Code, merge [`claude/.mcp.json.example`](./claude/.mcp.json.example) into the target repository's `.mcp.json`. Replace both absolute paths in the examples.
 
-**First call on a large repository builds the index.** Measured cold times on this project's benchmark machine were about 11 s for NestJS (2,380 TypeScript files). Later calls reuse the index in memory and on disk. Allow a tool timeout of at least 120 s. The facts cache lives in `CAUSALLOOM_CACHE_DIR`, or `~/.cache/causalloom` if that is unset, never inside the repository.
+**First call on a large repository builds the index.** Measured cold times on this project's benchmark machine were about 11 s for NestJS (2,380 TypeScript files). Later calls reuse the index in memory and on disk. Allow a tool timeout of at least 120 s. The facts cache lives in `CAUSALLOOM_CACHE_DIR`, or `~/.cache/causalloom` if that is unset, never inside the repository. Review hypotheses and coverage are saved there too. After a server restart, `analyze_change` restores them only for the identical change set: same effective base commit, head and head snapshot. `reviewState` in its response says whether it did.
 
 Start manually with `node /absolute/path/to/causalloom/src/cli.mjs mcp /absolute/path/to/target-repository`. MCP uses stdio; do not redirect protocol stdout to a log file.
 

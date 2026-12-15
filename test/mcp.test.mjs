@@ -179,3 +179,36 @@ test('MCP cancellation of a queued request suppresses its response without block
     assert.equal(server.stderr(), '', 'no diagnostics');
   });
 });
+
+test('review state survives a server process restart on the same change set', async () => {
+  const root = await repoWithChange();
+  const cacheDir = await mkdtemp(path.join(os.tmpdir(), 'causalloom-mcp-restart-'));
+  const init = server => server.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+  try {
+    const first = startServer(root, cacheDir);
+    await init(first);
+    const analysis = await first.call('analyze_change', { base: 'main', head: 'HEAD' });
+    const unit = analysis.data.units[0].id;
+    await first.call('get_context', { changeSetId: analysis.data.changeSetId, unit, depth: 'symbol' });
+    const hypothesis = await first.call('record_hypothesis', { changeSetId: analysis.data.changeSetId, title: 'checkout passes one argument to charge', file: 'src/orders.ts', line: 3, status: 'candidate' });
+    assert.equal(hypothesis.isError, false, hypothesis.text);
+    first.child.kill('SIGKILL'); // no graceful shutdown: state must already be on disk
+    await new Promise(resolve => first.child.once('exit', resolve));
+
+    const second = startServer(root, cacheDir);
+    try {
+      await init(second);
+      const again = await second.call('analyze_change', { base: 'main', head: 'HEAD' });
+      assert.equal(again.data.reviewState.status, 'restored', again.text);
+      const coverage = await second.call('review_coverage', { changeSetId: again.data.changeSetId });
+      assert.deepEqual(coverage.data.hypotheses.items.map(item => item.title), ['checkout passes one argument to charge']);
+      assert.equal(coverage.data.units.find(item => item.id === unit).expanded, true);
+      // A different comparison does not receive it.
+      const other = await second.call('analyze_change', { base: 'main', head: 'main' });
+      assert.equal(other.data.reviewState.status, 'none');
+    } finally { await second.stop(); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(cacheDir, { recursive: true, force: true });
+  }
+});
