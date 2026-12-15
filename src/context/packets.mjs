@@ -55,6 +55,9 @@ function diffForSymbol(changeSet, changed) {
  * @param {{ index, engine, changeSet?, impactFor?: Function }} env
  * @param {{ symbols?: string[], unit?: string, file?: string, lines?: [number,number] }} target
  */
+const MAX_LISTED_OMISSIONS = 30;
+const MAX_LISTED_UNKNOWNS = 12;
+
 export async function buildContextPacket(env, target, { depth = 'direct', budgetChars = 24_000, includeArchitecture = false } = {}) {
   if (!DEPTHS.includes(depth)) throw new Error(`depth must be one of ${DEPTHS.join(', ')}`);
   if (!Number.isInteger(budgetChars) || budgetChars < 2000 || budgetChars > 400_000) throw new Error('budgetChars must be an integer between 2000 and 400000');
@@ -92,13 +95,24 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
       [EVIDENCE.HEURISTIC]: 'pattern, naming or convention based; verify before relying on it'
     }
   };
+  // `omitted` and `unknowns` count against the budget too, so each lists a bounded
+  // number of entries; the rest are counted by section/kind in `notListed`.
+  const notListed = { omitted: {}, unknowns: {} };
+  const omit = entry => {
+    if (packet.omitted.length < MAX_LISTED_OMISSIONS) packet.omitted.push(entry);
+    else notListed.omitted[entry.section] = (notListed.omitted[entry.section] ?? 0) + 1;
+  };
+  const unknown = (text, kind) => {
+    if (packet.unknowns.length < MAX_LISTED_UNKNOWNS) packet.unknowns.push(text);
+    else notListed.unknowns[kind] = (notListed.unknowns[kind] ?? 0) + 1;
+  };
   const size = () => JSON.stringify(packet).length;
   const tryAdd = (list, item, omittedEntry) => {
     list.push(item);
     if (size() <= budgetChars) return true;
     list.pop();
     packet.budget.truncated = true;
-    if (omittedEntry) packet.omitted.push(omittedEntry);
+    if (omittedEntry) omit(omittedEntry);
     return false;
   };
 
@@ -125,7 +139,7 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
       code: numberedLines(index.snapshot.contents[symbol.file], span[0], span[1]),
       ...(changedById.has(symbol.id) ? { diff: diffForSymbol(changeSet, changedById.get(symbol.id)), change: changedById.get(symbol.id).changes } : {})
     };
-    if (!tryAdd(packet.sections.source, item, { section: 'source', handle: symbol.id, file: symbol.file, lines: [symbol.startLine, symbol.endLine], expandWith: { tool: 'read_source_evidence', args: { path: symbol.file, startLine: symbol.startLine, endLine: Math.min(symbol.endLine, symbol.startLine + 119) } } })) {
+    if (!tryAdd(packet.sections.source, item, { section: 'source', handle: symbol.id, file: symbol.file, lines: [symbol.startLine, symbol.endLine], expandWith: { tool: 'read_source', args: { path: symbol.file, startLine: symbol.startLine, endLine: Math.min(symbol.endLine, symbol.startLine + 119), ...(changeSet ? { changeSetId: changeSet.id } : {}) } } })) {
       // Try a header-only version so the model still sees the signature.
       tryAdd(packet.sections.source, { ...item, code: numberedLines(index.snapshot.contents[symbol.file], span[0], Math.min(span[1], span[0] + 4)), truncated: true, diff: undefined });
     }
@@ -146,8 +160,8 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
         const item = { target: id, caller: { id: site.from, name: caller.qualifiedName, file: site.file, role: caller.role }, line: site.line, resolution: site.resolution, method: site.method, evidence: site.evidence, code: numberedLines(contents[site.file], site.line - 2, site.line + 2) };
         tryAdd(packet.sections.callSites, item, { section: 'callSites', handle: site.from, file: site.file, line: site.line });
       }
-      if (callers.truncated) packet.omitted.push({ section: 'callSites', target: id, more: callers.total - callers.items.length, expandWith: { tool: 'symbol_relations', args: { symbol: id, relation: 'callers' } } });
-      if (callers.nameOnly.total) packet.unknowns.push(`${callers.nameOnly.total} unresolved call site(s) use the name "${index.symbols.get(id)?.name}"; they may or may not reach ${index.symbols.get(id)?.qualifiedName} (symbol_relations relation=callers lists them as name-only).`);
+      if (callers.truncated) omit({ section: 'callSites', target: id, more: callers.total - callers.items.length, expandWith: { tool: 'symbol_relations', args: { symbol: id, relation: 'callers' } } });
+      if (callers.nameOnly.total) unknown(`${callers.nameOnly.total} unresolved call site(s) use the name "${index.symbols.get(id)?.name}"; they may or may not reach ${index.symbols.get(id)?.qualifiedName} (symbol_relations relation=callers lists them as name-only).`, 'name-only-callers');
     }
     // Resolved callees: signatures only.
     for (const id of symbolIds) {
@@ -160,7 +174,7 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
         tryAdd(packet.sections.callees, { from: id, to: call.to, name: brief.qualifiedName, file: brief.file, lines: brief.lines, signature: brief.signature, callLine: call.line, consumption: call.consumption, resolution: call.resolution, ...(call.possibleTargets ? { possibleImplementations: call.possibleTargets.map(impl => index.brief(impl).qualifiedName) } : {}), evidence: call.evidence }, { section: 'callees', handle: call.to });
       }
       const unresolved = (callees.byResolution.unresolved ?? 0) + (callees.byResolution.ambiguous ?? 0);
-      if (unresolved) packet.unknowns.push(`${index.symbols.get(id)?.qualifiedName}: ${unresolved} outgoing call(s) are unresolved or ambiguous (dynamic values, library types or untyped receivers).`);
+      if (unresolved) unknown(`${index.symbols.get(id)?.qualifiedName}: ${unresolved} outgoing call(s) are unresolved or ambiguous (dynamic values, library types or untyped receivers).`, 'unresolved-callees');
     }
     // Type contracts: supertypes and implementations.
     for (const id of symbolIds) {
@@ -193,7 +207,7 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
     if (size() > budgetChars) {
       compactImpact.nearest = compactImpact.nearest.slice(0, 8);
       compactImpact.entryPoints = compactImpact.entryPoints.slice(0, 3);
-      packet.omitted.push({ section: 'impact', reason: 'budget', expandWith: { tool: 'change_impact', args: { symbols: symbolIds.slice(0, 20) } } });
+      omit({ section: 'impact', reason: 'budget', expandWith: { tool: 'change_impact', args: { symbols: symbolIds.slice(0, 20) } } });
       if (size() > budgetChars) { packet.sections.impact = { totals: compactImpact.totals }; packet.budget.truncated = true; }
     }
     for (const test of impact.tests.items.slice(0, 15)) {
@@ -243,6 +257,15 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
     }
   }
 
+  // Listed omissions/unknowns grew after the sections were filled; give back room if over budget.
+  while (size() > budgetChars && packet.omitted.length > 5) {
+    const entry = packet.omitted.pop();
+    notListed.omitted[entry.section] = (notListed.omitted[entry.section] ?? 0) + 1;
+  }
+  while (size() > budgetChars && packet.unknowns.length > 5) { packet.unknowns.pop(); notListed.unknowns.trimmed = (notListed.unknowns.trimmed ?? 0) + 1; }
+  if (Object.keys(notListed.omitted).length || Object.keys(notListed.unknowns).length) {
+    packet.notListed = { ...notListed, hint: 'More items were omitted or unknown than are listed. Request fewer symbolIds, one file range (path+startLine+endLine), or a smaller review unit to see them.' };
+  }
   packet.unknowns.push('Static analysis only: no code was executed. Dynamic dispatch through untyped values, reflection, dependency injection containers and configuration-driven wiring may add relationships not shown here.');
   for (const key of Object.keys(packet.sections)) {
     const value = packet.sections[key];

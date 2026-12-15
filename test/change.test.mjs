@@ -48,6 +48,10 @@ test('impact reaches unchanged callers and tests, and finds references left to r
     assert.ok(impact.tests.items.some(item => item.file === 'test/billing.test.ts'));
     const dangling = impact.danglingReferences.filter(item => item.name === 'legacyFee');
     assert.ok(dangling.some(item => item.file === 'src/orders.ts' && item.kind === 'named-import-of-removed-symbol'));
+    const bounded = await engine.impact(index, changeSet, targets, { maxDepth: 3, limit: 1 });
+    assert.equal(bounded.targets.length, 1);
+    assert.deepEqual([bounded.targetsSummary.total, bounded.targetsSummary.listed], [2, 1]);
+    assert.equal(bounded.targets[0].name, 'charge', 'the target with the widest reach is listed first');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

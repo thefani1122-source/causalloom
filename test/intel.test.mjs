@@ -283,6 +283,23 @@ test('context packets respect the budget and list what was omitted with a handle
   await assert.rejects(buildContextPacket({ index, engine }, { symbols: [target] }, { depth: 'everything' }), /depth must be one of/);
 });
 
+test('context packets for many symbols bound the omitted and unknown lists and count the rest', async () => {
+  const lines = [];
+  for (let i = 0; i < 80; i++) lines.push(`export function step${i}(input: any): any {`, `  const value = input.read${i}();`, `  return (globalThis as any).sink${i}(value, ${'0'.repeat(40)});`, '}');
+  const index = await buildIndex({ 'package.json': '{"name":"many"}', 'src/many.ts': lines.join('\n') + '\n' });
+  const engine = { impact: async (idx, changeSet, targets, options) => (await import('../src/change/impact.mjs')).computeImpact(idx, targets, options) };
+  const symbols = [...index.symbols.values()].filter(symbol => symbol.kind === 'function').map(symbol => symbol.id);
+  assert.equal(symbols.length, 80);
+  const packet = await buildContextPacket({ index, engine, changeSet: null }, { symbols }, { depth: 'direct', budgetChars: 6_000 });
+  assert.ok(packet.omitted.length <= 30);
+  assert.ok(packet.unknowns.length <= 13);
+  assert.ok(packet.notListed, 'items beyond the listed ones are counted');
+  const counted = Object.values(packet.notListed.omitted).reduce((sum, n) => sum + n, 0);
+  assert.ok(counted + packet.omitted.length >= 80 - packet.sections.source.length, 'every omitted source item is listed or counted');
+  assert.ok(JSON.stringify(packet).length < 12_000, 'stays near the budget');
+  assert.equal(packet.omitted.find(entry => entry.section === 'source').expandWith.tool, 'read_source');
+});
+
 test('investigations return labelled evidence and open questions, never a verdict', async () => {
   const index = await buildIndex(tsProject);
   const engine = { impact: async (idx, changeSet, targets, options) => (await import('../src/change/impact.mjs')).computeImpact(idx, targets, options) };

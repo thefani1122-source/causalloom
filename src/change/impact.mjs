@@ -143,8 +143,13 @@ export function computeImpact(index, targets, { maxDepth = 3, maxNodes = 400, ch
   }));
   items.sort((a, b) => Number(a.changedInThisDiff) - Number(b.changedInThisDiff) || a.depth - b.depth || (a.resolution === RESOLUTION.RESOLVED ? 0 : 1) - (b.resolution === RESOLUTION.RESOLVED ? 0 : 1) || a.file.localeCompare(b.file));
   const unchangedFiles = [...new Set(items.filter(item => !item.changedInThisDiff && item.role !== 'test').map(item => item.file))];
+  // Per-target records are bounded like everything else; when there are more than `limit`,
+  // the ones with the widest reach are listed and the rest are counted.
+  const reach = record => record.directCallers + record.possibleCallers + record.transitive + record.importersOfName + record.implementations + record.supertypeContracts + record.tests;
+  const listedTargets = perTarget.length > limit ? [...perTarget].sort((a, b) => reach(b) - reach(a)).slice(0, limit) : perTarget;
   return {
-    targets: perTarget,
+    targets: listedTargets,
+    targetsSummary: { total: perTarget.length, listed: listedTargets.length, withoutUnchangedImpact: perTarget.filter(record => reach(record) === 0).length, ...(listedTargets.length < perTarget.length ? { hint: 'Targets with the widest reach are listed. Pass unit or symbolIds for the others.' } : {}) },
     impacted: { total: items.length, items: items.slice(0, limit), truncated: items.length > limit || truncated },
     unchangedFilesAffected: { total: unchangedFiles.length, files: unchangedFiles.slice(0, 50) },
     tests: { total: tests.size, items: [...tests.values()].sort((a, b) => a.depth - b.depth || a.file.localeCompare(b.file)).slice(0, 40) },

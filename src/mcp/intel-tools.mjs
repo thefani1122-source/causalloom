@@ -131,12 +131,16 @@ export function validateIntelArgs(name, raw) {
 
 const paginate = (items, { limit, offset = 0 }) => ({ items: items.slice(offset, offset + limit), pagination: { total: items.length, offset, limit, nextOffset: offset + limit < items.length ? offset + limit : null } });
 
+// Type and interface signatures include their whole body; listings show the start (read_source has the rest).
+const MAX_SIGNATURE_CHARS = 400;
+const clip = text => typeof text === 'string' && text.length > MAX_SIGNATURE_CHARS ? `${text.slice(0, MAX_SIGNATURE_CHARS)}… [${text.length} chars; read_source for the full text]` : text;
+
 function compactSymbol(symbol) {
   return {
     id: symbol.id, name: symbol.qualifiedName, kind: symbol.kind, file: symbol.file, status: symbol.status, changes: symbol.changes,
     lines: symbol.new ? symbol.new.lines : symbol.old?.lines,
     ...(symbol.apiSurface ? { apiSurface: true } : {}), ...(symbol.packagePublic ? { packagePublic: true } : {}),
-    ...(symbol.status === 'interface-changed' || symbol.status === 'moved-and-changed' ? { oldSignature: symbol.old?.signature, newSignature: symbol.new?.signature } : {}),
+    ...(symbol.status === 'interface-changed' || symbol.status === 'moved-and-changed' ? { oldSignature: clip(symbol.old?.signature), newSignature: clip(symbol.new?.signature) } : {}),
     ...(symbol.role === 'test' ? { role: 'test' } : {})
   };
 }
