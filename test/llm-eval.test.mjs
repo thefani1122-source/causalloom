@@ -11,7 +11,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { REVIEW_CASES } from '../eval/llm-review/cases.mjs';
-import { extractUsage, materializeCase, readFindings, runEvaluation } from '../eval/llm-review/harness.mjs';
+import { extractUsage, materializeCase, outsideAccess, readFindings, runEvaluation } from '../eval/llm-review/harness.mjs';
 import { aggregate, findingFingerprint, loadAdjudications, scoreFindings, semanticMatch } from '../eval/llm-review/score.mjs';
 
 const node = (cwd, code) => spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd, encoding: 'utf8' });
@@ -87,7 +87,7 @@ test('scoring needs location and mechanism, one-to-one', () => {
   assert.deepEqual([score.tp, score.fp, score.fn], [1, 3, 1]);
   assert.equal(score.meanLocalizationError, 0, 'of two full matches, the exact-line one is paired');
   assert.deepEqual(score.missed, ['d2']);
-  assert.match(score.decisions[0].reason, /duplicate/);
+  assert.match(score.decisions[0].reason, /full match to d1, which another finding already matched/);
   const total = aggregate([score, scoreFindings([{ file: 'b.js', line: 6, title: 'integer overflow' }], defects)]);
   assert.deepEqual([total.tp, total.fp, total.fn], [2, 3, 2]);
   assert.equal(total.precision, 0.4);
@@ -161,6 +161,14 @@ test('findings are read from a file, from the final message of a JSON result, or
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+});
+
+test('transcripts are audited for access outside the case repository', () => {
+  const repo = '/tmp/llm-eval-1/review-x';
+  const transcript = (...calls) => calls.map(([name, input]) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } })).join('\n');
+  assert.deepEqual(outsideAccess(transcript(['Bash', { command: 'git diff main...HEAD && cat -n src/a.js' }], ['Read', { file_path: `${repo}/src/a.js` }], ['mcp__causalloom__get_context', { symbolIds: ['/x'] }]), repo), []);
+  assert.equal(outsideAccess(transcript(['Bash', { command: 'cat /home/user/project/eval/llm-review/cases.mjs' }]), repo).length, 1);
+  assert.equal(outsideAccess(transcript(['Read', { file_path: '/etc/hosts' }], ['Bash', { command: 'ls ../..' }]), repo).length, 2);
 });
 
 test('usage is read from JSON and JSON-lines agent output', () => {

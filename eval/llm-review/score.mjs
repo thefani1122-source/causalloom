@@ -112,7 +112,11 @@ export function scoreFindings(findings, defects, { tolerance = 3, caseId = '', a
     const base = { fingerprint: finding.fingerprint, file: finding.file, line: finding.line, title: finding.title ?? null };
     if (pair) return { ...base, automatic: pair.semantic.verdict === 'match' ? 'true-positive' : 'needs-adjudication', defect: pair.defect, distance: pair.distance, at: pair.at, conceptsHit: pair.semantic.hit, conceptsMissing: pair.semantic.missing, categoryAgrees: pair.semantic.categoryAgrees };
     const near = nearMisses.get(finding.index);
-    return { ...base, automatic: 'false-positive', defect: null, reason: near ? `at ${near.location.span} (distance ${near.location.distance}) but describes none of the mechanism of ${near.defect} (${near.semantic.missing.join(', ')})` : pairs.some(item => item.finding === finding.index) ? 'duplicate of a defect matched by another finding' : 'no seeded defect at this location' };
+    const lost = pairs.filter(item => item.finding === finding.index).sort((a, b) => RANK[a.semantic.verdict] - RANK[b.semantic.verdict])[0];
+    const reason = lost
+      ? `${lost.semantic.verdict === 'match' ? 'full' : `partial (missing: ${lost.semantic.missing.join(', ')})`} match to ${lost.defect}, which another finding already matched more closely`
+      : near ? `at ${near.location.span} (distance ${near.location.distance}) but describes none of the mechanism of ${near.defect} (${near.semantic.missing.join(', ')})` : 'no seeded defect at this location';
+    return { ...base, automatic: 'false-positive', defect: null, reason, ...(lost ? { candidateDefect: lost.defect, conceptsHit: lost.semantic.hit, conceptsMissing: lost.semantic.missing } : {}) };
   });
 
   const strictMatched = decisions.filter(item => item.automatic === 'true-positive');

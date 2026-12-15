@@ -124,18 +124,59 @@ function lastFindingsObject(text) {
 /** Findings from the output file, else from the agent's final message (a JSON `result` field on stdout), else from stdout text. */
 export async function readFindings(outputFile, stdout) {
   try { return JSON.parse(await readFile(outputFile, 'utf8')).findings ?? []; } catch { /* fall through */ }
-  try {
-    const parsed = JSON.parse(stdout);
-    if (typeof parsed.result === 'string') { const found = lastFindingsObject(parsed.result); if (found) return found; }
-  } catch { /* not a single JSON document */ }
+  const result = finalResult(stdout);
+  if (typeof result?.result === 'string') { const found = lastFindingsObject(result.result); if (found) return found; }
   return lastFindingsObject(stdout);
 }
 
+/** The agent's final result object: the whole stdout as one JSON document, or the last `"type":"result"` line of a JSON-lines stream. */
+function finalResult(stdout) {
+  try { return JSON.parse(stdout); } catch { /* JSON lines? */ }
+  const lines = stdout.trim().split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try { const value = JSON.parse(lines[i]); if (value?.type === 'result') return value; } catch { /* not JSON */ }
+  }
+  return null;
+}
+
+/** Tool calls in a stream-json transcript: name and input, in order. */
+export function toolCalls(stdout) {
+  const calls = [];
+  for (const line of stdout.split('\n')) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.type !== 'assistant') continue;
+    for (const part of event.message?.content ?? []) if (part.type === 'tool_use') calls.push({ name: part.name, input: part.input });
+  }
+  return calls;
+}
+
+/**
+ * Tool calls that reach outside the case repository: absolute paths other than the repository
+ * and the system temp directory, parent-directory escapes, and references to the evaluation's
+ * own files. Recorded with every run so answer leakage can be checked; a non-empty list needs
+ * a person to look at the transcript.
+ */
+export function outsideAccess(stdout, repo) {
+  const flagged = [];
+  for (const call of toolCalls(stdout)) {
+    if (call.name.startsWith('mcp__')) continue; // the MCP server is rooted at the repository
+    const values = Object.values(call.input ?? {}).filter(value => typeof value === 'string');
+    const text = values.join('\n');
+    // Absolute paths: a "/" at the start of a token (after whitespace, a quote, "=", ">", "<" or "(").
+    const absolute = [...text.matchAll(/(?:^|[\s'"=<>(])(\/[^\s'"`;|&)]*)/g)].map(match => match[1]);
+    const outside = absolute.filter(item => item !== '/dev/null' && item !== repo && !item.startsWith(`${repo}/`));
+    if (outside.length || /(?:^|[\s'"/])\.\.(?:\/|$|\s)/.test(text) || /causalloom|cases(?:-extended)?\.mjs|llm-review|scratchpad/i.test(text)) flagged.push({ tool: call.name, outside, input: text.slice(0, 300) });
+  }
+  return flagged;
+}
+
 function agentReport(stdout) {
-  try {
-    const parsed = JSON.parse(stdout);
-    return { costUsd: parsed.total_cost_usd ?? null, models: parsed.modelUsage ? Object.keys(parsed.modelUsage) : null, isError: parsed.is_error ?? null, subtype: parsed.subtype ?? null, durationApiMs: parsed.duration_api_ms ?? null, permissionDenials: parsed.permission_denials?.length ?? null };
-  } catch { return null; }
+  const parsed = finalResult(stdout);
+  if (!parsed) return null;
+  const byTool = {};
+  for (const call of toolCalls(stdout)) byTool[call.name] = (byTool[call.name] ?? 0) + 1;
+  return { costUsd: parsed.total_cost_usd ?? null, models: parsed.modelUsage ? Object.keys(parsed.modelUsage) : null, isError: parsed.is_error ?? null, subtype: parsed.subtype ?? null, durationApiMs: parsed.duration_api_ms ?? null, permissionDenials: parsed.permission_denials?.length ?? null, toolCalls: Object.keys(byTool).length ? byTool : null };
 }
 
 function spawnShell(command, cwd, timeoutMs) {
@@ -168,7 +209,10 @@ export function summarizeRuns(runs, conditions, cases) {
       meanWallMs: Math.round(mean(selected.map(run => run.wallMs)) ?? 0),
       meanTokens: (value => value === null ? null : Math.round(value))(mean(selected.map(run => sumTokens(run.usage)).filter(value => value !== null))),
       totalCostUsd: costs.length ? Number(costs.reduce((a, b) => a + b, 0).toFixed(4)) : null,
-      runsModifyingRepository: selected.filter(run => run.repositoryModified).length
+      runsModifyingRepository: selected.filter(run => run.repositoryModified).length,
+      runsWithOutsideAccess: selected.filter(run => run.outsideAccess?.length).length,
+      runsUsingCausalLoom: selected.filter(run => Object.keys(run.agent?.toolCalls ?? {}).some(name => name.startsWith('mcp__causalloom'))).length,
+      meanToolCalls: (value => value === null ? null : Number(value.toFixed(1)))(mean(selected.filter(run => run.agent?.toolCalls !== undefined).map(run => Object.values(run.agent.toolCalls ?? {}).reduce((a, b) => a + b, 0))))
     };
   };
   const negative = new Set(cases.filter(item => item.defects.length === 0).map(item => item.id));
@@ -215,10 +259,10 @@ export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], ca
       const run = {
         case: testCase.id, condition, attempt, wallMs, exitCode: child.status, timedOut: child.timedOut,
         findingsReported: findings?.length ?? null, parseFailure: findings === null, repositoryModified: modified.length > 0,
-        usage: extractUsage(child.stdout), agent: agentReport(child.stdout), score, findings
+        usage: extractUsage(child.stdout), agent: agentReport(child.stdout), outsideAccess: outsideAccess(child.stdout, root), score, findings
       };
       log(`${testCase.id} ${condition}#${attempt}: ${score ? `strict ${score.tp} TP / ${score.fp} FP / ${score.fn} FN, ${score.pendingAdjudication} to adjudicate` : 'no parseable findings'} in ${wallMs} ms${run.agent?.costUsd != null ? `, $${run.agent.costUsd.toFixed(3)}` : ''}`);
-      await writeFile(path.join(out, `${testCase.id}.${condition}.${attempt}.json`), JSON.stringify({ ...run, prompt, stdout: child.stdout.length <= 200000 ? child.stdout : child.stdout.slice(-200000), stderrTail: child.stderr.slice(-4000) }, null, 2));
+      await writeFile(path.join(out, `${testCase.id}.${condition}.${attempt}.json`), JSON.stringify({ ...run, prompt, stdout: child.stdout.length <= 4000000 ? child.stdout : child.stdout.slice(-4000000), stderrTail: child.stderr.slice(-4000) }, null, 2));
       return run;
     } finally {
       await rm(scratch, { recursive: true, force: true });
