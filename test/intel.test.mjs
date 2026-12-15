@@ -299,3 +299,15 @@ test('investigations return labelled evidence and open questions, never a verdic
   assert.ok(concurrency.openQuestions.length > 0 && concurrency.notDetermined.length > 0);
   await assert.rejects(investigate(env, 'security-verdict', [record]), /concern must be one of/);
 });
+
+test('impact of a changed interface or class includes its subtypes with the relationship kind', async () => {
+  const index = await buildIndex(tsProject);
+  const { computeImpact } = await import('../src/change/impact.mjs');
+  const store = byName(index, 'Store');
+  const result = computeImpact(index, [{ id: store.id }], {});
+  const memoryStore = result.impacted.items.find(item => item.qualifiedName === 'MemoryStore');
+  assert.ok(memoryStore, 'the implementing class is impacted');
+  assert.deepEqual(memoryStore.reasons, ['implements-changed-type']);
+  assert.ok(result.impacted.items.every(item => typeof item.file === 'string'), 'every impacted item is a real symbol');
+  assert.equal(result.targets[0].implementations >= 1, true);
+});

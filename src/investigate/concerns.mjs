@@ -150,13 +150,41 @@ function errorShape(sourceFile, fnNode) {
     if (ts.isCatchClause(node)) {
       const statements = node.block.statements;
       const rethrows = statements.some(statement => ts.isThrowStatement(statement)) || /\bthrow\b/.test(node.block.getText(sourceFile));
-      const logsOnly = !rethrows && statements.length > 0 && statements.every(statement => ts.isExpressionStatement(statement) && /(?:log|warn|error|debug|console)/i.test(statement.getText(sourceFile)));
+      // Logging means a call such as console.error(…), logger.warn(…) or log(…); an assignment like `lastError = error` is not logging.
+      const isLogCall = statement => ts.isExpressionStatement(statement) && ts.isCallExpression(statement.expression) && /^(?:console|log|logger|this\.log(?:ger)?|winston|pino|debug)(?:\.\w+)?$|\.(?:log|warn|error|debug|info|trace)$/i.test(statement.expression.expression.getText(sourceFile));
+      const logsOnly = !rethrows && statements.length > 0 && statements.every(isLogCall);
       catches.push({ line: lineOf(sourceFile, node), shape: statements.length === 0 ? 'empty-catch' : rethrows ? 'rethrows' : logsOnly ? 'logs-and-continues' : 'handles-and-continues', text: node.getText(sourceFile).replace(/\s+/g, ' ').slice(0, 160) });
     }
     ts.forEachChild(node, visit);
   };
   visit(fnNode);
   return { throws, catches };
+}
+
+const LOOP_KINDS = new Set([ts.SyntaxKind.ForStatement, ts.SyntaxKind.ForOfStatement, ts.SyntaxKind.ForInStatement, ts.SyntaxKind.WhileStatement, ts.SyntaxKind.DoStatement]);
+
+/**
+ * Calls that can run more than once per invocation because they sit in the
+ * try block of a try statement that is itself inside a loop (the shape of a
+ * hand-written retry). Syntactic: it does not establish that the loop repeats.
+ */
+function callsInRetryShape(sourceFile, fnNode) {
+  const found = [];
+  const visit = node => {
+    if (node !== fnNode && ts.isFunctionLike(node)) return;
+    if (ts.isCallExpression(node)) {
+      let tryStatement = null;
+      let loop = null;
+      for (let child = node, parent = node.parent; parent && parent !== fnNode; child = parent, parent = parent.parent) {
+        if (!tryStatement && ts.isTryStatement(parent) && parent.tryBlock === child) tryStatement = parent;
+        if (tryStatement && LOOP_KINDS.has(parent.kind)) { loop = parent; break; }
+      }
+      if (tryStatement && loop) found.push({ line: lineOf(sourceFile, node), callee: node.expression.getText(sourceFile).slice(0, 80), loopLine: lineOf(sourceFile, loop), tryLine: lineOf(sourceFile, tryStatement), catchLine: tryStatement.catchClause ? lineOf(sourceFile, tryStatement.catchClause) : null });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(fnNode);
+  return found;
 }
 
 /**
@@ -267,6 +295,27 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
         });
       };
       for (const symbol of symbols) scan(symbol, 'target');
+      // Effects reached from a call in a retry-shaped loop inside the target can happen more than once per invocation.
+      for (const symbol of symbols) {
+        const parsed = tsFunction(index, symbol);
+        if (!parsed) { if (!['typescript', 'javascript'].includes(symbol.language)) notDetermined.push(`Retry-loop shapes in ${symbol.qualifiedName} (${symbol.language}) are not analyzed.`); continue; }
+        const repeated = callsInRetryShape(parsed.sourceFile, parsed.node);
+        if (!repeated.length) continue;
+        const callsByLine = new Map();
+        for (const ref of index.callsOut.get(symbol.id) ?? []) { const call = index.call(ref); if (!callsByLine.has(call.line)) callsByLine.set(call.line, []); callsByLine.get(call.line).push(call); }
+        for (const item of repeated) {
+          const calls = callsByLine.get(item.line) ?? [];
+          const direct = calls.map(call => classifyEffect(call)).find(Boolean);
+          const reached = calls.filter(call => call.to).flatMap(call => effectSitesReachable(index, [call.to], { maxDepth: 2, limit: 5 }));
+          if (!direct && !reached.length) continue;
+          add({
+            claim: `${item.callee}(…) is inside a try block within a loop (line ${item.loopLine}), so it can run more than once per call of ${symbol.qualifiedName}; it ${direct ? `is a ${direct} call` : `reaches ${reached.map(site => `${site.effect} call ${site.call} (${site.file}:${site.line})`).slice(0, 3).join(', ')}`}`,
+            evidence: EVIDENCE.HEURISTIC, file: symbol.file, line: item.line, loopLine: item.loopLine, catchLine: item.catchLine,
+            basis: 'loop and try structure from the syntax tree; effect from call resolution and name patterns (heuristic)',
+            code: numberedLines(contents[symbol.file], item.loopLine, Math.min(item.loopLine + 12, symbol.endLine))
+          });
+        }
+      }
       for (const site of sites) scan(index.enclosingSymbol(site.file, site.line), 'effect site');
       const { nodes } = index.transitiveCallers(symbols.map(symbol => symbol.id), { maxDepth: 3, maxNodes: 200 });
       for (const [id, info] of nodes) {

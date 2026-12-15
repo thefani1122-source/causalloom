@@ -92,7 +92,12 @@ export function computeImpact(index, targets, { maxDepth = 3, maxNodes = 400, ch
     // Implementations of a changed interface/abstract member, and contracts a changed override must honor.
     const impls = index.implementationsOf(targetId);
     for (const id of impls.members) { record.implementations++; note(id, { depth: 1, resolution: RESOLUTION.POSSIBLE, via: targetId, reason: 'implements-or-overrides-changed-member' }, targetId); }
-    for (const edge of impls.subtypes) { record.implementations++; note(edge.from, { depth: 1, resolution: RESOLUTION.RESOLVED, via: targetId, reason: `${edge.kind}-changed-type` }, targetId); }
+    // Subtypes of a changed class/interface (edges carry the relationship kind: extends/implements).
+    for (const edge of index.subtypes.get(targetId) ?? []) {
+      if (!index.symbols.has(edge.from)) continue;
+      record.implementations++;
+      note(edge.from, { depth: 1, resolution: edge.resolution ?? RESOLUTION.RESOLVED, via: targetId, reason: `${edge.kind}-changed-type` }, targetId);
+    }
     for (const [superMember, subs] of [...index.implementations, ...index.overrides]) {
       if (subs.includes(targetId)) { record.supertypeContracts++; note(superMember, { depth: 1, resolution: RESOLUTION.RESOLVED, via: targetId, reason: 'supertype-member-contract' }, targetId); }
     }
