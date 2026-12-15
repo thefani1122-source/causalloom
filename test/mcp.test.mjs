@@ -97,8 +97,17 @@ test('MCP review workflow: change set → units → context → impact → inves
     // A bounded context packet for the changed symbol.
     const context = await server.call('get_context', { changeSetId, symbolIds: [charge.id], depth: 'direct', budgetChars: 6000 });
     assert.equal(context.isError, false, context.text);
-    assert.ok(context.text.length < 6000 * 1.5, `packet ${context.text.length} chars for a 6000 budget`);
+    assert.ok(context.text.length <= 6000, `packet ${context.text.length} chars for a 6000 budget`);
     assert.ok(context.text.includes('currency'), 'the packet carries the changed source');
+    // The budget is a hard limit on the text the client receives, at every depth, down to the minimum.
+    for (const depth of ['symbol', 'direct', 'impact', 'investigation', 'architecture']) {
+      for (const budgetChars of [2000, 3500]) {
+        const unitPacket = await server.call('get_context', { changeSetId, unit: 'u1', depth, budgetChars });
+        assert.equal(unitPacket.isError, false, unitPacket.text);
+        assert.ok(unitPacket.text.length <= budgetChars, `${depth}/${budgetChars}: ${unitPacket.text.length} chars`);
+        assert.equal(unitPacket.data.budget.usedChars, unitPacket.text.length);
+      }
+    }
 
     // Unchanged callers of the changed symbol.
     const impact = await server.call('change_impact', { changeSetId, symbolIds: [charge.id] });

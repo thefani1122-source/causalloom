@@ -9,7 +9,7 @@ import { FactsCache } from '../src/intel/cache.mjs';
 import { dependencyFingerprints } from '../src/intel/fingerprint.mjs';
 import { loadAdapters } from '../src/languages/registry.mjs';
 import { EVIDENCE, RESOLUTION } from '../src/languages/contract.mjs';
-import { buildContextPacket } from '../src/context/packets.mjs';
+import { buildContextPacket, fitToBudget } from '../src/context/packets.mjs';
 import { investigate } from '../src/investigate/concerns.mjs';
 import { Engine } from '../src/engine.mjs';
 
@@ -277,7 +277,7 @@ test('context packets respect the budget and list what was omitted with a handle
   assert.equal(roomy.sections.callSites.length, 3);
   assert.ok(roomy.sections.tests.some(item => item.file === 'test/service.test.ts'));
   const tight = await buildContextPacket({ index, engine, changeSet: null }, { symbols: [target] }, { depth: 'impact', budgetChars: 2_500 });
-  assert.ok(JSON.stringify(tight).length <= 2_500 + 400, 'packet stays near the budget');
+  assert.ok(JSON.stringify(tight).length <= 2_500, 'the budget is a hard limit');
   assert.equal(tight.budget.truncated, true);
   assert.ok(tight.omitted.length > 0);
   await assert.rejects(buildContextPacket({ index, engine }, { symbols: [target] }, { depth: 'everything' }), /depth must be one of/);
@@ -295,9 +295,52 @@ test('context packets for many symbols bound the omitted and unknown lists and c
   assert.ok(packet.unknowns.length <= 13);
   assert.ok(packet.notListed, 'items beyond the listed ones are counted');
   const counted = Object.values(packet.notListed.omitted).reduce((sum, n) => sum + n, 0);
-  assert.ok(counted + packet.omitted.length >= 80 - packet.sections.source.length, 'every omitted source item is listed or counted');
-  assert.ok(JSON.stringify(packet).length < 12_000, 'stays near the budget');
+  const shown = packet.sections.source?.length ?? 0;
+  assert.ok(counted + packet.omitted.length + (packet.notListed.dropped?.source ?? 0) >= 80 - shown, 'every omitted source item is listed or counted');
+  assert.ok(JSON.stringify(packet).length <= 6_000, 'the budget is a hard limit');
   assert.equal(packet.omitted.find(entry => entry.section === 'source').expandWith.tool, 'read_source');
+});
+
+test('the final serialized packet never exceeds budgetChars, at every depth and budget', async () => {
+  const lines = [];
+  for (let i = 0; i < 60; i++) lines.push(`export async function step${i}(input: any): Promise<any> {`, `  const value = await input.read${i}();`, `  return (globalThis as any).sink${i}(value, '${'x'.repeat(60)}');`, '}');
+  const files = { ...tsProject, 'src/many.ts': lines.join('\n') + '\n', 'test/many.test.ts': "import { step1 } from '../src/many';\nstep1({});\n" };
+  const index = await buildIndex(files);
+  const engine = { impact: async (idx, changeSet, targets, options) => (await import('../src/change/impact.mjs')).computeImpact(idx, targets, options), taintAnalysis: async () => ({ findings: [], scope: { files: 3, basis: 'test' } }) };
+  const all = [...index.symbols.values()].filter(symbol => symbol.kind !== 'module').map(symbol => symbol.id);
+  const targetSets = [[byName(index, 'Service.record').id], all.slice(0, 5), all];
+  let checked = 0;
+  for (const symbols of targetSets) {
+    for (const depth of ['symbol', 'direct', 'impact', 'investigation', 'architecture']) {
+      for (const budgetChars of [2000, 2300, 3100, 4999, 8000, 16_000, 24_000]) {
+        const packet = await buildContextPacket({ index, engine, changeSet: null }, { symbols }, { depth, budgetChars });
+        const text = JSON.stringify(packet);
+        assert.ok(text.length <= budgetChars, `${symbols.length} symbols, ${depth}, budget ${budgetChars}: ${text.length} chars`);
+        assert.equal(packet.budget.usedChars, text.length, 'usedChars is the exact final size');
+        if (packet.status !== 'budget-too-small') assert.ok(packet.targets.length >= 1);
+        checked++;
+      }
+    }
+  }
+  assert.equal(checked, 105);
+});
+
+test('fitToBudget counts what it drops and falls back to a skeleton when nothing else fits', () => {
+  const make = () => ({ schema: 's', snapshot: 'snap', depth: 'direct', budget: { requestedChars: 0, usedChars: 0, truncated: false },
+    targets: Array.from({ length: 5 }, (_, i) => ({ id: `s:${i}`, qualifiedName: `T${i}`, file: 'a.ts', lines: [1, 2], signature: 'x'.repeat(300) })),
+    sections: { source: Array.from({ length: 10 }, (_, i) => ({ code: 'y'.repeat(400), i })), tests: [{ file: 't.ts' }] },
+    omitted: Array.from({ length: 30 }, () => ({ section: 'source' })), unknowns: ['u1', 'u2', 'static caveat'], evidenceClasses: { a: 'b' } });
+  const fitted = fitToBudget(make(), 3000);
+  assert.ok(JSON.stringify(fitted).length <= 3000);
+  assert.equal(fitted.budget.truncated, true);
+  assert.ok(fitted.notListed.dropped.source >= 1 && fitted.notListed.omitted.source >= 25, 'every removal is counted');
+  assert.equal(fitted.unknowns.at(-1), 'static caveat', 'the closing caveat is kept longest');
+  const longIds = make();
+  longIds.targets = longIds.targets.map(item => ({ ...item, id: `s:${'z'.repeat(900)}`, file: 'f'.repeat(900) }));
+  const skeleton = fitToBudget(longIds, 2000);
+  assert.equal(skeleton.status, 'budget-too-small');
+  assert.ok(JSON.stringify(skeleton).length <= 2000);
+  assert.equal(skeleton.budget.usedChars, JSON.stringify(skeleton).length);
 });
 
 test('investigations return labelled evidence and open questions, never a verdict', async () => {

@@ -107,9 +107,11 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
     else notListed.unknowns[kind] = (notListed.unknowns[kind] ?? 0) + 1;
   };
   const size = () => JSON.stringify(packet).length;
+  // Room kept for what is added after the sections: notListed counts, the closing caveat, usedChars.
+  const fillLimit = budgetChars - Math.min(1200, Math.floor(budgetChars * 0.1));
   const tryAdd = (list, item, omittedEntry) => {
     list.push(item);
-    if (size() <= budgetChars) return true;
+    if (size() <= fillLimit) return true;
     list.pop();
     packet.budget.truncated = true;
     if (omittedEntry) omit(omittedEntry);
@@ -123,9 +125,9 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
     if (!brief.missing) packet.targets.push({ ...brief, ...(changedById.has(id) ? { change: { status: changedById.get(id).status, changes: changedById.get(id).changes } } : {}) });
   }
   if (!packet.targets.length && !removed.length) {
-    return { ...packet, status: 'no-targets', unknowns: ['No indexed symbol matched the request. Use find_symbols to locate a symbol id.'] };
+    return fitToBudget({ ...packet, status: 'no-targets', unknowns: ['No indexed symbol matched the request. Use find_symbols to locate a symbol id.'] }, budgetChars);
   }
-  if (size() > budgetChars) packet.targets = packet.targets.slice(0, 20);
+  if (size() > fillLimit) packet.targets = packet.targets.slice(0, 20);
 
   // 1. Target source (+ diff hunks). Changed and smaller symbols first.
   const ordered = symbolIds.map(id => index.symbols.get(id)).filter(Boolean)
@@ -204,11 +206,11 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
       truncated: impact.impacted.truncated
     };
     packet.sections.impact = compactImpact;
-    if (size() > budgetChars) {
+    if (size() > fillLimit) {
       compactImpact.nearest = compactImpact.nearest.slice(0, 8);
       compactImpact.entryPoints = compactImpact.entryPoints.slice(0, 3);
       omit({ section: 'impact', reason: 'budget', expandWith: { tool: 'change_impact', args: { symbols: symbolIds.slice(0, 20) } } });
-      if (size() > budgetChars) { packet.sections.impact = { totals: compactImpact.totals }; packet.budget.truncated = true; }
+      if (size() > fillLimit) { packet.sections.impact = { totals: compactImpact.totals }; packet.budget.truncated = true; }
     }
     for (const test of impact.tests.items.slice(0, 15)) {
       const testSymbols = (index.fileSymbols.get(test.file) ?? []).map(id => index.symbols.get(id));
@@ -250,27 +252,77 @@ export async function buildContextPacket(env, target, { depth = 'direct', budget
       importedBy: index.importersOf(file).slice(0, 25),
       symbols: (index.fileSymbols.get(file) ?? []).slice(1, 40).map(id => { const brief = index.brief(id); return { id, name: brief.qualifiedName, kind: brief.kind, lines: brief.lines, exported: brief.exported }; })
     }));
-    if (size() > budgetChars) {
+    if (size() > fillLimit) {
       for (const entry of packet.sections.architecture) { entry.imports = entry.imports.slice(0, 8); entry.importedBy = entry.importedBy.slice(0, 8); entry.symbols = entry.symbols.slice(0, 10); }
       packet.budget.truncated = true;
-      if (size() > budgetChars) packet.sections.architecture = null;
+      if (size() > fillLimit) packet.sections.architecture = null;
     }
   }
 
-  // Listed omissions/unknowns grew after the sections were filled; give back room if over budget.
-  while (size() > budgetChars && packet.omitted.length > 5) {
-    const entry = packet.omitted.pop();
-    notListed.omitted[entry.section] = (notListed.omitted[entry.section] ?? 0) + 1;
-  }
-  while (size() > budgetChars && packet.unknowns.length > 5) { packet.unknowns.pop(); notListed.unknowns.trimmed = (notListed.unknowns.trimmed ?? 0) + 1; }
-  if (Object.keys(notListed.omitted).length || Object.keys(notListed.unknowns).length) {
-    packet.notListed = { ...notListed, hint: 'More items were omitted or unknown than are listed. Request fewer symbolIds, one file range (path+startLine+endLine), or a smaller review unit to see them.' };
-  }
-  packet.unknowns.push('Static analysis only: no code was executed. Dynamic dispatch through untyped values, reflection, dependency injection containers and configuration-driven wiring may add relationships not shown here.');
+  packet.unknowns.push(STATIC_ONLY);
   for (const key of Object.keys(packet.sections)) {
     const value = packet.sections[key];
     if (value === null || (Array.isArray(value) && value.length === 0)) delete packet.sections[key];
   }
-  packet.budget.usedChars = size();
-  return packet;
+  return fitToBudget(packet, budgetChars, notListed);
 }
+
+const STATIC_ONLY = 'Static analysis only: no code was executed. Dynamic dispatch through untyped values, reflection, dependency injection containers and configuration-driven wiring may add relationships not shown here.';
+const NOT_LISTED_HINT = 'More items were omitted, unknown or dropped than are listed. Request fewer symbolIds, one file range (path+startLine+endLine), or a smaller review unit to see them.';
+// Sections given up first when the packet is over budget (last = kept longest).
+const SHRINK_ORDER = ['architecture', 'effects', 'dataFlow', 'tests', 'typeContracts', 'callees', 'callSites', 'impact', 'removed', 'source'];
+
+/**
+ * Enforce the budget as a hard limit on the final serialization (JSON.stringify(packet),
+ * which is exactly the text an MCP client receives), including omissions, unknowns and
+ * the budget fields themselves. Content is given up in a fixed order and every removal is
+ * counted in `notListed`, so truncation is never silent.
+ */
+export function fitToBudget(packet, budgetChars, notListed = { omitted: {}, unknowns: {} }) {
+  const count = (bucket, key, n = 1) => { bucket[key] = (bucket[key] ?? 0) + n; };
+  const dropped = {};
+  const sync = () => {
+    const hasCounts = Object.keys(notListed.omitted).length || Object.keys(notListed.unknowns).length || Object.keys(dropped).length;
+    if (hasCounts) packet.notListed = { omitted: notListed.omitted, unknowns: notListed.unknowns, ...(Object.keys(dropped).length ? { dropped } : {}), hint: NOT_LISTED_HINT };
+    else delete packet.notListed;
+    if (Object.keys(dropped).length || Object.keys(notListed.omitted).length) packet.budget.truncated = true;
+    // usedChars is part of what it measures; two passes settle the digit count.
+    for (let i = 0; i < 3; i++) packet.budget.usedChars = JSON.stringify(packet).length;
+    return packet.budget.usedChars;
+  };
+  const over = () => sync() > budgetChars;
+  if (!over()) return packet;
+  // 1. Listed omissions down to 5, then listed unknowns down to the static-analysis caveat.
+  while (packet.omitted.length > 5 && over()) count(notListed.omitted, packet.omitted.pop().section);
+  while (packet.unknowns.length > 1 && over()) { packet.unknowns.splice(packet.unknowns.length - 2, 1); count(notListed.unknowns, 'trimmed'); }
+  // 2. Section items, lowest priority first; each section keeps its first item until the last pass.
+  for (const keepOne of [true, false]) {
+    for (const key of SHRINK_ORDER) {
+      const value = packet.sections?.[key];
+      if (value == null) continue;
+      if (!Array.isArray(value)) {
+        if (!keepOne && over()) { delete packet.sections[key]; count(dropped, key); }
+        continue;
+      }
+      while (value.length > (keepOne ? 1 : 0) && over()) { value.pop(); count(dropped, key); }
+      if (!value.length) delete packet.sections[key];
+    }
+  }
+  // 3. Remaining listed omissions, extra targets, then target details.
+  while (packet.omitted.length && over()) count(notListed.omitted, packet.omitted.pop().section);
+  while (packet.targets.length > 1 && over()) { packet.targets.pop(); count(dropped, 'targets'); }
+  if (over()) packet.targets = packet.targets.map(item => ({ id: item.id, name: item.qualifiedName ?? item.name, file: item.file, lines: item.lines }));
+  if (over()) { delete packet.evidenceClasses; count(dropped, 'evidenceClasses'); }
+  if (over()) { delete packet.dataFlowScope; }
+  if (over()) { packet.unknowns = ['Static analysis only; most of this packet did not fit the budget.']; }
+  if (!over()) return packet;
+  // 4. The budget cannot hold even the skeleton (only possible with very long ids or paths).
+  const skeleton = { schema: packet.schema, snapshot: packet.snapshot, depth: packet.depth, status: 'budget-too-small', budget: { requestedChars: budgetChars, usedChars: 0, truncated: true }, targets: [], hint: 'Nothing but this notice fits; raise budgetChars or request fewer symbols.' };
+  for (const item of packet.targets) {
+    skeleton.targets.push(item.id);
+    if (JSON.stringify(skeleton).length > budgetChars - 40) { skeleton.targets.pop(); break; }
+  }
+  for (let i = 0; i < 3; i++) skeleton.budget.usedChars = JSON.stringify(skeleton).length;
+  return skeleton;
+}
+
