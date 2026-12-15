@@ -321,7 +321,7 @@ export class IntelTools {
     const includeTests = args.includeTests ?? true;
     if ((args.view ?? 'symbols') === 'files') {
       const files = changeSet.files.filter(file => inUnit(file.path) && (includeTests || file.category !== 'test'))
-        .map(file => ({ path: file.path, ...(file.oldPath && file.oldPath !== file.path ? { oldPath: file.oldPath } : {}), status: file.status, category: file.category, language: file.language, linesAdded: file.linesAdded, linesDeleted: file.linesDeleted, hunks: file.hunks?.length ?? 0, binary: file.binary || undefined, symbolChanges: file.symbolChanges }));
+        .map(file => ({ path: file.path, ...(file.oldPath && file.oldPath !== file.path ? { oldPath: file.oldPath } : {}), status: file.status, category: file.category, language: file.language, linesAdded: file.linesAdded, linesDeleted: file.linesDeleted, hunks: file.hunks ?? 0, binary: file.binary || undefined, symbolChanges: file.symbolChanges }));
       return { changeSetId: changeSet.id, view: 'files', ...paginate(files, { limit: args.limit ?? 50, offset: args.offset ?? 0 }) };
     }
     const symbols = changeSet.symbols

@@ -186,6 +186,8 @@ export async function startMcpServer(rootPath = '.') {
   let cached = null;
   const intel = new IntelTools(engineFor(root));
   const inflight = new Map();
+  // Cancellations for requests still waiting in the queue; bounded so stray ids cannot grow it.
+  const cancelledBeforeStart = new Set();
 
   async function currentAnalysis() {
     // Every tool call re-reads the bounded workspace. Identical snapshots reuse
@@ -521,6 +523,7 @@ export async function startMcpServer(rootPath = '.') {
       try { params = assertObject(message.params ?? {}, 'params'); }
       catch (error) { send(rpcError(id, -32602, error.message)); return; }
       if (typeof params.name !== 'string') { send(rpcError(id, -32602, 'tools/call requires a tool name.')); return; }
+      if (hasId && cancelledBeforeStart.delete(id)) return; // cancelled while queued: no work, no response
       const controller = new AbortController();
       if (hasId) inflight.set(id, controller);
       try {
@@ -559,7 +562,16 @@ export async function startMcpServer(rootPath = '.') {
     if (line.includes('notifications/cancelled')) {
       try {
         const message = JSON.parse(line);
-        if (message?.method === 'notifications/cancelled') { inflight.get(message.params?.requestId)?.abort(); return; }
+        if (message?.method === 'notifications/cancelled') {
+          const requestId = message.params?.requestId;
+          const running = inflight.get(requestId);
+          if (running) running.abort();
+          else if (requestId !== undefined && requestId !== null) {
+            if (cancelledBeforeStart.size >= 1000) cancelledBeforeStart.delete(cancelledBeforeStart.values().next().value);
+            cancelledBeforeStart.add(requestId);
+          }
+          return;
+        }
       } catch { /* handled as a normal line below */ }
     }
     queue = queue.then(() => handle(line)).catch(error => {

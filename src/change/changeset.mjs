@@ -227,6 +227,12 @@ export function analyzeChange({ root, index, adapters, base, head = WORKTREE, us
           }
         }
       } else if (bodyChanged) changes.push('body');
+      // A renamed file moves every symbol in it: new id, new import path for its users.
+      if (entry.oldPath && entry.oldPath !== filePath && newSymbol.kind !== 'module') {
+        const interfaceChange = changes.includes('signature') || changes.includes('parameters') || changes.includes('no-longer-exported');
+        symbols.push({ ...base, baseId: oldSymbol.id, status: interfaceChange ? 'moved-and-changed' : 'moved', changes: ['moved', ...changes], new: summarizeSide(newSymbol), old: { ...summarizeSide(oldSymbol), file: entry.oldPath }, evidence: EVIDENCE.OBSERVED });
+        continue;
+      }
       if (!changes.length) {
         if (touched(newSymbol, newRanges) && !isContainer) symbols.push({ ...base, status: 'formatting-only', changes: ['whitespace'], new: summarizeSide(newSymbol), old: summarizeSide(oldSymbol), evidence: EVIDENCE.OBSERVED });
         continue;

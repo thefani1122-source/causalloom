@@ -34,6 +34,9 @@ const TRANSACTION_RE = /(?:\$transaction|\btransaction\b|\bbeginTransaction\b|\b
 const IDEMPOTENCY_RE = /(?:idempoten\w*|dedup\w*|already(?:Processed|Handled|Exists)|processedEvents?|eventId|messageId|requestId|ON CONFLICT|onConflict\w*|ignoreDuplicates|\bupsert|\bunique(?:Constraint|Index)?\b|insertOrIgnore|INSERT OR IGNORE|get_or_create|findOrCreate|setnx|SET\s+\S+\s+NX|ifNotExists|if_not_exists|version\s*[=:]|optimistic)/i;
 const RETRY_RE = /(?:retry|retries|backoff|attempts?|redeliver|requeue|nack|withRetry|p-retry|tenacity|exponential)/i;
 
+/** Declared asynchronous: `async`, or a TypeScript return annotation of Promise/PromiseLike. */
+const returnsPromise = symbol => !!symbol && (symbol.async || /\)\s*:\s*(?:Promise|PromiseLike)\s*</.test(symbol.signature ?? ''));
+
 function classifyEffect(call) {
   const member = call.member ?? '';
   const receiver = call.receiver ?? '';
@@ -230,7 +233,7 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
       // Outgoing calls into async project functions whose promise is not handled.
       for (const call of index.callees(symbol.id, { limit: 400 }).items) {
         const callee = call.to ? index.symbols.get(call.to) : null;
-        if (callee?.async && call.consumption === 'statement') add({ claim: `Promise from async ${callee.qualifiedName} is neither awaited, returned nor chained`, evidence: EVIDENCE.STATIC, file: call.file, line: call.line, code: numberedLines(contents[call.file], call.line, call.line) });
+        if (returnsPromise(callee) && call.consumption === 'statement') add({ claim: `Promise from ${callee.qualifiedName} is neither awaited, returned nor chained`, evidence: EVIDENCE.STATIC, file: call.file, line: call.line, code: numberedLines(contents[call.file], call.line, call.line) });
       }
       // How callers treat this symbol's failures.
       const callers = index.callers(symbol.id, { limit: 100, includeNameOnly: false })?.items ?? [];
@@ -240,7 +243,7 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
         if (!call) continue;
         const key = `${call.consumption}/${call.tryContext}`;
         summary[key] = (summary[key] ?? 0) + 1;
-        if (symbol.async && call.consumption === 'statement') add({ claim: `Caller does not await or return the promise of async ${symbol.qualifiedName}`, evidence: EVIDENCE.STATIC, file: site.file, line: site.line, code: numberedLines(contents[site.file], site.line, site.line) });
+        if (returnsPromise(symbol) && call.consumption === 'statement') add({ claim: `Caller does not await or return the promise of ${symbol.qualifiedName}`, evidence: EVIDENCE.STATIC, file: site.file, line: site.line, code: numberedLines(contents[site.file], site.line, site.line) });
       }
       if (callers.length) add({ claim: `Caller handling of ${symbol.qualifiedName} (consumption/try-context → count)`, evidence: EVIDENCE.STATIC, distribution: summary });
     }

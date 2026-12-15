@@ -505,7 +505,8 @@ export const typescriptAdapter = {
     'control-flow': LEVEL.HEURISTIC
   },
   limitations: [
-    'Library types are not loaded (noLib, no node_modules): calls into libraries are external or unresolved.',
+    'Standard library declarations (ES2023, DOM) are loaded; third-party packages in node_modules are not, so calls into them are external (import from a package) or unresolved.',
+    'Test-framework globals (describe/it/expect) without imports are unresolved unless their type packages are in the snapshot.',
     'Calls through interfaces or abstract members resolve to the declaration; implementations are reported as possible dispatch targets.',
     'Values typed any/unknown and computed member access are left unresolved.',
     'Global script declarations shared without imports are not tracked for incremental invalidation.'
