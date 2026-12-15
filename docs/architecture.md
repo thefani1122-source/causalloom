@@ -48,7 +48,11 @@ A refresh passes the previous snapshot; files whose size, mtime, ctime and
 inode are unchanged reuse their content and hash without being read.
 
 Committed revisions are read through `git cat-file --batch` (`snapshotAtRevision`),
-never by checking out, so the working tree is not touched.
+never by checking out, so the working tree is not touched. An engine keeps at most
+`maxRevisionIndexes` revision indexes (default 2, the base and head of one PR) and
+the 8 most recent change sets in memory; on a 2,400-file TypeScript repository one
+index costs over 1 GB. A dropped change set's id returns an error asking for a new
+`analyze_change`.
 
 ## Language adapters
 
@@ -196,9 +200,11 @@ The seven stages from the design brief map onto tools as follows.
    - `investigation`: adds source-to-effect candidates and effect sites;
    - `architecture`: adds module structure.
 
-   Every packet has a character budget. What does not fit is listed in
+   Every packet has an approximate character budget. What does not fit is listed in
    `omitted`, each item with the call that expands it. What could not be
-   established is listed in `unknowns`.
+   established is listed in `unknowns`. Both lists count against the budget:
+   at most 30 omissions and 12 unknowns are listed, and the rest are counted
+   in `notListed`.
 6. **Focused investigation**: `investigate` with one of `test-coverage`,
    `api-compatibility`, `error-handling`, `side-effects`, `idempotency`,
    `concurrency`, `data-flow`. It returns labelled evidence, open questions and
@@ -279,6 +285,8 @@ deliberate: flows that leave the neighbourhood are not seen, and the
   changes. Impact is computed on the head index, which is semantic for TS.
 - **Bounded everything.** Traversal depth and node limits, packet budgets,
   page sizes and the response cap all apply. Truncation is reported, never
-  silent.
+  silent. `change_impact` lists at most `limit` targets (widest reach first,
+  total in `targetsSummary`). Listings clip signatures longer than 400
+  characters, because a type's signature includes its body.
 - **Session state is per server process.** Change sets, coverage and hypotheses
   live in memory. Restarting the server clears them. The facts cache persists.
