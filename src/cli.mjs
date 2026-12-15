@@ -5,6 +5,7 @@ import process from 'node:process';
 import { analyzeFiles, explainFunction } from './index.mjs';
 import { planReviewIntent } from './review-intent.mjs';
 import { gitReviewState, loadWorkspace } from './workspace.mjs';
+import { INTEL_COMMANDS, INTEL_USAGE, runIntelCommand } from './cli-intel.mjs';
 
 function lineIsAdded(ranges, line) {
   return (ranges ?? []).some(([start, end]) => line >= start && line <= end);
@@ -19,7 +20,7 @@ function findingOrigin(finding, changedFiles, addedLines) {
 }
 
 function usage() {
-  console.log(`CausalLoom — causal code intelligence\n\nUsage:\n  causalloom map <directory>\n  causalloom audit <directory>\n  causalloom explain <directory> <function-name>\n  causalloom graph <directory> <output.json>\n  causalloom review <directory> [request] [--scope auto|diff|repo|path|tests] [--path src/file.ts] [--base origin/main]\n  causalloom mcp <directory>  # start a stdio MCP server for agent tools\n\nReview mode is read-only. It emits evidence-backed candidates; it does not edit files.`);
+  console.log(`CausalLoom — causal code intelligence\n\nUsage:\n  causalloom map <directory>\n  causalloom audit <directory>\n  causalloom explain <directory> <function-name>\n  causalloom graph <directory> <output.json>\n  causalloom review <directory> [request] [--scope auto|diff|repo|path|tests] [--path src/file.ts] [--base origin/main]\n  causalloom mcp <directory>  # start a stdio MCP server for agent tools\n\nReview mode is read-only. It emits evidence-backed candidates; it does not edit files.\n${INTEL_USAGE}`);
 }
 
 function parseReviewArgs(args) {
@@ -41,7 +42,10 @@ if (command === 'mcp') {
   const { startMcpServer } = await import('./mcp-server.mjs');
   await startMcpServer(path.resolve(target));
 } else if (!command || command === '--help' || command === '-h') usage();
-else {
+else if (INTEL_COMMANDS.has(command)) {
+  try { await runIntelCommand(command, target, rest); }
+  catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 2; }
+} else {
   const root = path.resolve(target);
   let workspace;
   try { workspace = await loadWorkspace(root); }
