@@ -1,0 +1,279 @@
+{
+  "schema": "causalloom.llm-review-eval.v2",
+  "label": "third case set, condition Bt (analyze_change required) x 2 repetitions",
+  "conditions": [
+    "Bt"
+  ],
+  "cases": [
+    "js-contract-option-ignored-by-unchanged-backend",
+    "js-migration-raw-query-old-column",
+    "js-path-check-removed",
+    "py-handler-renamed-dynamic-dispatch",
+    "js-token-refresh-dedupe-removed",
+    "js-negative-intentional-promise-return"
+  ],
+  "repeat": 2,
+  "scoring": "strict = location within 3 lines of a defect span AND every mechanism concept group named; lenient also counts partial mechanism matches; adjudicated applies human decisions and is reported only for runs with none pending",
+  "exportedWith": "eval/llm-review/export-results.mjs (tool trace recomputed from transcripts; transcripts and model names not exported)",
+  "byCondition": {
+    "Bt": {
+      "runs": 12,
+      "strict": {
+        "mode": "strict",
+        "runs": 12,
+        "runsWithoutThisScore": 0,
+        "tp": 10,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.9090909090909091,
+        "recall": 1,
+        "f1": 0.9523809523809523,
+        "meanLocalizationError": 0.1
+      },
+      "lenient": {
+        "mode": "lenient",
+        "runs": 12,
+        "runsWithoutThisScore": 0,
+        "tp": 10,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.9090909090909091,
+        "recall": 1,
+        "f1": 0.9523809523809523,
+        "meanLocalizationError": 0.1
+      },
+      "adjudicated": {
+        "mode": "adjudicated",
+        "runs": 0,
+        "runsWithoutThisScore": 12,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": 0,
+        "meanLocalizationError": null
+      },
+      "pendingAdjudication": 0,
+      "parseFailures": 0,
+      "timeouts": 0,
+      "meanWallMs": 12553,
+      "meanTokens": 68629,
+      "totalCostUsd": 0.9398,
+      "runsModifyingRepository": 0,
+      "runsWithOutsideAccess": 12,
+      "runsUsingCausalLoom": 12,
+      "meanToolCalls": 3.9,
+      "causalloomCalls": 12,
+      "causalloomCallsUsed": 6,
+      "runsWithUsefulAdoption": 6,
+      "causalloomCallsUsedBeyondDiff": 0,
+      "defectFileRetrieval": 1
+    }
+  },
+  "strictRecallByKind": {
+    "Bt": {
+      "concurrency": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "dynamic-dispatch": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "interface-changed-implementation-unchanged": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "migration": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "multi-file": {
+        "runs": 8,
+        "defects": 6,
+        "found": 6,
+        "recall": 1
+      },
+      "refactor": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "root-cause-outside-changed-file": {
+        "runs": 6,
+        "defects": 6,
+        "found": 6,
+        "recall": 1
+      },
+      "security": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      }
+    }
+  },
+  "byCase": {
+    "js-contract-option-ignored-by-unchanged-backend": {
+      "Bt": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "file-backend-ignores-ttl",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-migration-raw-query-old-column": {
+      "Bt": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "export-selects-renamed-column",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-path-check-removed": {
+      "Bt": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "path-traversal",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "py-handler-renamed-dynamic-dispatch": {
+      "Bt": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "dispatch-finds-no-handler",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-token-refresh-dedupe-removed": {
+      "Bt": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "concurrent-refresh-reuses-token",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-negative-intentional-promise-return": {
+      "Bt": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      }
+    }
+  },
+  "negativeCases": {
+    "Bt": {
+      "runs": 2,
+      "findingsReported": 0,
+      "runsWithAnyFinding": 0
+    }
+  }
+}

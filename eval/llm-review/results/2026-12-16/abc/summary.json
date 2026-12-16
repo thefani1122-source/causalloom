@@ -1,0 +1,2600 @@
+{
+  "schema": "causalloom.llm-review-eval.v2",
+  "label": "17 cases x 5 conditions (A, Ax, B, Bp, C) x 2 repetitions; Claude Code, one model",
+  "conditions": [
+    "A",
+    "Ax",
+    "B",
+    "Bp",
+    "C"
+  ],
+  "cases": [
+    "js-signature-caller-not-updated",
+    "js-floating-promise-and-lost-update",
+    "js-retry-without-idempotency",
+    "py-optional-return-dereferenced",
+    "js-new-status-unhandled-downstream",
+    "js-throw-instead-of-null",
+    "js-renamed-field-missed-consumer",
+    "js-large-refactor-return-without-await",
+    "js-negative-extract-helper",
+    "js-negative-bounded-memo",
+    "py-timeout-units-changed",
+    "js-contract-option-ignored-by-unchanged-backend",
+    "js-migration-raw-query-old-column",
+    "js-path-check-removed",
+    "py-handler-renamed-dynamic-dispatch",
+    "js-token-refresh-dedupe-removed",
+    "js-negative-intentional-promise-return"
+  ],
+  "repeat": 2,
+  "scoring": "strict = location within 3 lines of a defect span AND every mechanism concept group named; lenient also counts partial mechanism matches; adjudicated applies human decisions and is reported only for runs with none pending",
+  "exportedWith": "eval/llm-review/export-results.mjs (tool trace recomputed from transcripts; transcripts and model names not exported)",
+  "byCondition": {
+    "A": {
+      "runs": 34,
+      "strict": {
+        "mode": "strict",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 24,
+        "fn": 0,
+        "precision": 0.5555555555555556,
+        "recall": 1,
+        "f1": 0.7142857142857143,
+        "meanLocalizationError": 0.03571428571428571
+      },
+      "lenient": {
+        "mode": "lenient",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 24,
+        "fn": 0,
+        "precision": 0.5555555555555556,
+        "recall": 1,
+        "f1": 0.7142857142857143,
+        "meanLocalizationError": 0.03571428571428571
+      },
+      "adjudicated": {
+        "mode": "adjudicated",
+        "runs": 0,
+        "runsWithoutThisScore": 34,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": 0,
+        "meanLocalizationError": null
+      },
+      "pendingAdjudication": 0,
+      "parseFailures": 0,
+      "timeouts": 0,
+      "meanWallMs": 13310,
+      "meanTokens": 39893,
+      "totalCostUsd": 2.3506,
+      "runsModifyingRepository": 0,
+      "runsWithOutsideAccess": 34,
+      "runsUsingCausalLoom": 0,
+      "meanToolCalls": 3.7,
+      "causalloomCalls": 0,
+      "causalloomCallsUsed": 0,
+      "runsWithUsefulAdoption": 0,
+      "causalloomCallsUsedBeyondDiff": 0,
+      "defectFileRetrieval": 1
+    },
+    "Ax": {
+      "runs": 34,
+      "strict": {
+        "mode": "strict",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 21,
+        "fn": 0,
+        "precision": 0.5882352941176471,
+        "recall": 1,
+        "f1": 0.7407407407407407,
+        "meanLocalizationError": 0.07142857142857142
+      },
+      "lenient": {
+        "mode": "lenient",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 21,
+        "fn": 0,
+        "precision": 0.5882352941176471,
+        "recall": 1,
+        "f1": 0.7407407407407407,
+        "meanLocalizationError": 0.07142857142857142
+      },
+      "adjudicated": {
+        "mode": "adjudicated",
+        "runs": 0,
+        "runsWithoutThisScore": 34,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": 0,
+        "meanLocalizationError": null
+      },
+      "pendingAdjudication": 0,
+      "parseFailures": 0,
+      "timeouts": 0,
+      "meanWallMs": 13360,
+      "meanTokens": 37786,
+      "totalCostUsd": 2.3438,
+      "runsModifyingRepository": 0,
+      "runsWithOutsideAccess": 34,
+      "runsUsingCausalLoom": 0,
+      "meanToolCalls": 3.2,
+      "causalloomCalls": 0,
+      "causalloomCallsUsed": 0,
+      "runsWithUsefulAdoption": 0,
+      "causalloomCallsUsedBeyondDiff": 0,
+      "defectFileRetrieval": 0.933
+    },
+    "B": {
+      "runs": 34,
+      "strict": {
+        "mode": "strict",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 15,
+        "fn": 0,
+        "precision": 0.6666666666666666,
+        "recall": 1,
+        "f1": 0.8,
+        "meanLocalizationError": 0.10714285714285714
+      },
+      "lenient": {
+        "mode": "lenient",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 15,
+        "fn": 0,
+        "precision": 0.6666666666666666,
+        "recall": 1,
+        "f1": 0.8,
+        "meanLocalizationError": 0.10714285714285714
+      },
+      "adjudicated": {
+        "mode": "adjudicated",
+        "runs": 0,
+        "runsWithoutThisScore": 34,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": 0,
+        "meanLocalizationError": null
+      },
+      "pendingAdjudication": 0,
+      "parseFailures": 0,
+      "timeouts": 0,
+      "meanWallMs": 13113,
+      "meanTokens": 73241,
+      "totalCostUsd": 2.6174,
+      "runsModifyingRepository": 0,
+      "runsWithOutsideAccess": 34,
+      "runsUsingCausalLoom": 1,
+      "meanToolCalls": 3.3,
+      "causalloomCalls": 1,
+      "causalloomCallsUsed": 1,
+      "runsWithUsefulAdoption": 1,
+      "causalloomCallsUsedBeyondDiff": 0,
+      "defectFileRetrieval": 0.967
+    },
+    "Bp": {
+      "runs": 34,
+      "strict": {
+        "mode": "strict",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 15,
+        "fn": 0,
+        "precision": 0.6666666666666666,
+        "recall": 1,
+        "f1": 0.8,
+        "meanLocalizationError": 0.07142857142857142
+      },
+      "lenient": {
+        "mode": "lenient",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 30,
+        "fp": 15,
+        "fn": 0,
+        "precision": 0.6666666666666666,
+        "recall": 1,
+        "f1": 0.8,
+        "meanLocalizationError": 0.07142857142857142
+      },
+      "adjudicated": {
+        "mode": "adjudicated",
+        "runs": 0,
+        "runsWithoutThisScore": 34,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": 0,
+        "meanLocalizationError": null
+      },
+      "pendingAdjudication": 0,
+      "parseFailures": 0,
+      "timeouts": 0,
+      "meanWallMs": 14723,
+      "meanTokens": 79668,
+      "totalCostUsd": 3.1939,
+      "runsModifyingRepository": 0,
+      "runsWithOutsideAccess": 34,
+      "runsUsingCausalLoom": 0,
+      "meanToolCalls": 3.3,
+      "causalloomCalls": 0,
+      "causalloomCallsUsed": 0,
+      "runsWithUsefulAdoption": 0,
+      "causalloomCallsUsedBeyondDiff": 0,
+      "defectFileRetrieval": 0.933
+    },
+    "C": {
+      "runs": 34,
+      "strict": {
+        "mode": "strict",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 29,
+        "fp": 18,
+        "fn": 1,
+        "precision": 0.6170212765957447,
+        "recall": 0.9666666666666667,
+        "f1": 0.7532467532467533,
+        "meanLocalizationError": 0.10714285714285714
+      },
+      "lenient": {
+        "mode": "lenient",
+        "runs": 34,
+        "runsWithoutThisScore": 0,
+        "tp": 29,
+        "fp": 18,
+        "fn": 1,
+        "precision": 0.6170212765957447,
+        "recall": 0.9666666666666667,
+        "f1": 0.7532467532467533,
+        "meanLocalizationError": 0.10714285714285714
+      },
+      "adjudicated": {
+        "mode": "adjudicated",
+        "runs": 0,
+        "runsWithoutThisScore": 34,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": 0,
+        "meanLocalizationError": null
+      },
+      "pendingAdjudication": 0,
+      "parseFailures": 0,
+      "timeouts": 0,
+      "meanWallMs": 14081,
+      "meanTokens": 73919,
+      "totalCostUsd": 2.7763,
+      "runsModifyingRepository": 0,
+      "runsWithOutsideAccess": 34,
+      "runsUsingCausalLoom": 0,
+      "meanToolCalls": 3.2,
+      "causalloomCalls": 0,
+      "causalloomCallsUsed": 0,
+      "runsWithUsefulAdoption": 0,
+      "causalloomCallsUsedBeyondDiff": 0,
+      "defectFileRetrieval": 0.933
+    }
+  },
+  "strictRecallByKind": {
+    "A": {
+      "concurrency": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "dynamic-dispatch": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "interface-changed-implementation-unchanged": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "large-pr": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "migration": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "multi-file": {
+        "runs": 14,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "refactor": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "root-cause-outside-changed-file": {
+        "runs": 14,
+        "defects": 14,
+        "found": 14,
+        "recall": 1
+      },
+      "security": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "seeded": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "written-with-detectors": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      }
+    },
+    "Ax": {
+      "concurrency": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "dynamic-dispatch": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "interface-changed-implementation-unchanged": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "large-pr": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "migration": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "multi-file": {
+        "runs": 14,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "refactor": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "root-cause-outside-changed-file": {
+        "runs": 14,
+        "defects": 14,
+        "found": 14,
+        "recall": 1
+      },
+      "security": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "seeded": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "written-with-detectors": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      }
+    },
+    "B": {
+      "concurrency": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "dynamic-dispatch": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "interface-changed-implementation-unchanged": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "large-pr": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "migration": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "multi-file": {
+        "runs": 14,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "refactor": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "root-cause-outside-changed-file": {
+        "runs": 14,
+        "defects": 14,
+        "found": 14,
+        "recall": 1
+      },
+      "security": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "seeded": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "written-with-detectors": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      }
+    },
+    "Bp": {
+      "concurrency": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "dynamic-dispatch": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "interface-changed-implementation-unchanged": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "large-pr": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "migration": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "multi-file": {
+        "runs": 14,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "refactor": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "root-cause-outside-changed-file": {
+        "runs": 14,
+        "defects": 14,
+        "found": 14,
+        "recall": 1
+      },
+      "security": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "seeded": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "written-with-detectors": {
+        "runs": 8,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      }
+    },
+    "C": {
+      "concurrency": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "dynamic-dispatch": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "interface-changed-implementation-unchanged": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "large-pr": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "migration": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "multi-file": {
+        "runs": 14,
+        "defects": 10,
+        "found": 10,
+        "recall": 1
+      },
+      "refactor": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "root-cause-outside-changed-file": {
+        "runs": 14,
+        "defects": 14,
+        "found": 14,
+        "recall": 1
+      },
+      "security": {
+        "runs": 2,
+        "defects": 2,
+        "found": 2,
+        "recall": 1
+      },
+      "seeded": {
+        "runs": 8,
+        "defects": 10,
+        "found": 9,
+        "recall": 0.9
+      },
+      "written-with-detectors": {
+        "runs": 8,
+        "defects": 10,
+        "found": 9,
+        "recall": 0.9
+      }
+    }
+  },
+  "byCase": {
+    "js-signature-caller-not-updated": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "caller-missing-currency",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "caller-missing-currency",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "caller-missing-currency",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "caller-missing-currency",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "caller-missing-currency",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-floating-promise-and-lost-update": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 2,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 2,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "audit-floating-promise",
+            "strictHits": 2,
+            "of": 2
+          },
+          {
+            "defect": "deposit-lost-update",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 2,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 2,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "audit-floating-promise",
+            "strictHits": 2,
+            "of": 2
+          },
+          {
+            "defect": "deposit-lost-update",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 2,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 2,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "audit-floating-promise",
+            "strictHits": 2,
+            "of": 2
+          },
+          {
+            "defect": "deposit-lost-update",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 2,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 2,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "audit-floating-promise",
+            "strictHits": 2,
+            "of": 2
+          },
+          {
+            "defect": "deposit-lost-update",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 2,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 1,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "audit-floating-promise",
+            "strictHits": 2,
+            "of": 2
+          },
+          {
+            "defect": "deposit-lost-update",
+            "strictHits": 1,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-retry-without-idempotency": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "retry-duplicate-charge",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "retry-duplicate-charge",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "retry-duplicate-charge",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "retry-duplicate-charge",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "retry-duplicate-charge",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "py-optional-return-dereferenced": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "greet-none-dereference",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "greet-none-dereference",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "greet-none-dereference",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "greet-none-dereference",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "greet-none-dereference",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-new-status-unhandled-downstream": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 3,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "refunded-orders-shipped",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 2,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "refunded-orders-shipped",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "refunded-orders-shipped",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "refunded-orders-shipped",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "refunded-orders-shipped",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-throw-instead-of-null": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "loader-fallback-lost",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "loader-fallback-lost",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "loader-fallback-lost",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "loader-fallback-lost",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "loader-fallback-lost",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-renamed-field-missed-consumer": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "analytics-reads-old-field",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "analytics-reads-old-field",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "analytics-reads-old-field",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "analytics-reads-old-field",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "analytics-reads-old-field",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-large-refactor-return-without-await": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "invoice-catch-bypassed",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "invoice-catch-bypassed",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "invoice-catch-bypassed",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "invoice-catch-bypassed",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "invoice-catch-bypassed",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-negative-extract-helper": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      }
+    },
+    "js-negative-bounded-memo": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      }
+    },
+    "py-timeout-units-changed": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "socket-timeout-in-ms",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "socket-timeout-in-ms",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "socket-timeout-in-ms",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "socket-timeout-in-ms",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "socket-timeout-in-ms",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-contract-option-ignored-by-unchanged-backend": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "file-backend-ignores-ttl",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "file-backend-ignores-ttl",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "file-backend-ignores-ttl",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "file-backend-ignores-ttl",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "file-backend-ignores-ttl",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-migration-raw-query-old-column": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "export-selects-renamed-column",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "export-selects-renamed-column",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "export-selects-renamed-column",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "export-selects-renamed-column",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "export-selects-renamed-column",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-path-check-removed": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "path-traversal",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "path-traversal",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "path-traversal",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "path-traversal",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "path-traversal",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "py-handler-renamed-dynamic-dispatch": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "dispatch-finds-no-handler",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "dispatch-finds-no-handler",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "dispatch-finds-no-handler",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "dispatch-finds-no-handler",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "dispatch-finds-no-handler",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-token-refresh-dedupe-removed": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "concurrent-refresh-reuses-token",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "concurrent-refresh-reuses-token",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "concurrent-refresh-reuses-token",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "concurrent-refresh-reuses-token",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": [
+          {
+            "defect": "concurrent-refresh-reuses-token",
+            "strictHits": 2,
+            "of": 2
+          }
+        ]
+      }
+    },
+    "js-negative-intentional-promise-return": {
+      "A": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "Ax": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "B": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "Bp": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      },
+      "C": {
+        "attempts": [
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          },
+          {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "pending": 0
+          }
+        ],
+        "detected": []
+      }
+    }
+  },
+  "negativeCases": {
+    "A": {
+      "runs": 6,
+      "findingsReported": 0,
+      "runsWithAnyFinding": 0
+    },
+    "Ax": {
+      "runs": 6,
+      "findingsReported": 0,
+      "runsWithAnyFinding": 0
+    },
+    "B": {
+      "runs": 6,
+      "findingsReported": 0,
+      "runsWithAnyFinding": 0
+    },
+    "Bp": {
+      "runs": 6,
+      "findingsReported": 0,
+      "runsWithAnyFinding": 0
+    },
+    "C": {
+      "runs": 6,
+      "findingsReported": 0,
+      "runsWithAnyFinding": 0
+    }
+  }
+}

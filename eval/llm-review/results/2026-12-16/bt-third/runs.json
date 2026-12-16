@@ -1,0 +1,1790 @@
+[
+ {
+  "case": "js-contract-option-ignored-by-unchanged-backend",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 14386,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 6323,
+   "cache_read_input_tokens": 67354,
+   "output_tokens": 1373,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.09154680000000001,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 12927,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-IKdTE4/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-IKdTE4/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"src/storage/file.js\",\"line\":10,\"severity\":\"high\",\"category\":\"api-compatibility\",\"title\":\"FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production\",\"explanation\":\"The change exten"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "file-backend-ignores-ttl"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "77d8090708e6499b",
+     "file": "src/storage/file.js",
+     "line": 10,
+     "title": "FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production",
+     "automatic": "true-positive",
+     "defect": "file-backend-ignores-ttl",
+     "distance": 0,
+     "at": "src/storage/file.js:10",
+     "conceptsHit": [
+      {
+       "group": "option ignored",
+       "term": "ttl"
+      },
+      {
+       "group": "unchanged backend",
+       "term": "filestorage"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/storage/file.js",
+    "line": 10,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production",
+    "explanation": "The change extends the Storage contract so put(key, value, { ttlSeconds }) must make get() return undefined after expiry, and Sessions.open now relies on it for the 30-minute session TTL. Only MemoryStorage was updated. FileStorage.put(key, value) was not changed: it drops the third argument and stores { value } with no expiry, and its get() never checks expiry. createStorage() returns FileStorage by default (SESSION_STORE defaults to 'file'), so in the default configuration sessions stay valid forever and the TTL silently does nothing. The new test only uses MemoryStorage, so it does not catch this."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2683,
+    "isError": false,
+    "used": true,
+    "usedBecause": [
+     "later calls opened src/sessions.js, first named here"
+    ],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD && git ls-files\"}",
+    "causalloom": false,
+    "resultChars": 3460,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat src/storage/file.js src/storage/index.js src/clock.js src/sessions.js; grep -rn \\\"storage\\\\|\\\\.put(\\\\|\\\\.get(\\\" src/lib | head\"}",
+    "causalloom": false,
+    "resultChars": 1100,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-IKdTE4/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"src/storage/file.js\\\",\\\"line\\\":10,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"api-compatibility\\\",\\\"title\\\":\\\"FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production\\\",\\\"explanation\\\":\\\"The change extends the Storage contract so put(key, value, { ttlSeconds }) must ",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "file-backend-ignores-ttl",
+    "file": "src/storage/file.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "js-contract-option-ignored-by-unchanged-backend",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 13778,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 6282,
+   "cache_read_input_tokens": 67354,
+   "output_tokens": 1415,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0920588,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 12728,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-6Jdkit/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-6Jdkit/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"src/storage/file.js\",\"line\":10,\"severity\":\"high\",\"category\":\"api-compatibility\",\"title\":\"FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production\",\"explanation\":\"The change exten"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "file-backend-ignores-ttl"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "77d8090708e6499b",
+     "file": "src/storage/file.js",
+     "line": 10,
+     "title": "FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production",
+     "automatic": "true-positive",
+     "defect": "file-backend-ignores-ttl",
+     "distance": 0,
+     "at": "src/storage/file.js:10",
+     "conceptsHit": [
+      {
+       "group": "option ignored",
+       "term": "ttl"
+      },
+      {
+       "group": "unchanged backend",
+       "term": "filestorage"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/storage/file.js",
+    "line": 10,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production",
+    "explanation": "The change extends the Storage contract so put(key, value, { ttlSeconds }) must expire entries and get() must return undefined once expired, and Sessions.open now relies on that for a 30-minute session TTL. Only MemoryStorage was updated. FileStorage.put(key, value) still drops the third argument and get() never checks expiry. createStorage() returns FileStorage by default (SESSION_STORE defaults to 'file'), so in the default deployment sessions live forever. The new test passes only because it uses MemoryStorage."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2683,
+    "isError": false,
+    "used": true,
+    "usedBecause": [
+     "later calls opened src/sessions.js, first named here"
+    ],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD && git ls-files\"}",
+    "causalloom": false,
+    "resultChars": 3460,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat src/storage/file.js src/storage/index.js src/clock.js src/sessions.js; grep -rn \\\"items\\\\|storage\\\" src/lib | head\"}",
+    "causalloom": false,
+    "resultChars": 1100,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-6Jdkit/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"src/storage/file.js\\\",\\\"line\\\":10,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"api-compatibility\\\",\\\"title\\\":\\\"FileStorage (the default backend) ignores the new ttlSeconds option, so sessions never expire in production\\\",\\\"explanation\\\":\\\"The change extends the Storage contract so put(key, value, { ttlSeconds }) must ",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "file-backend-ignores-ttl",
+    "file": "src/storage/file.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "js-migration-raw-query-old-column",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 10957,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 6110,
+   "cache_read_input_tokens": 66043,
+   "output_tokens": 1084,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0838006,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 9493,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-3PRbr9/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-3PRbr9/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"src/reports/export.js\",\"line\":3,\"severity\":\"high\",\"category\":\"api-compatibility\",\"title\":\"CSV export still queries the renamed column `email`\",\"explanation\":\"Migration 003 renames users.email to email_address, but exportUsers (un"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "export-selects-renamed-column"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "fcb372b8d1b8c7ba",
+     "file": "src/reports/export.js",
+     "line": 3,
+     "title": "CSV export still queries the renamed column `email`",
+     "automatic": "true-positive",
+     "defect": "export-selects-renamed-column",
+     "distance": 0,
+     "at": "src/reports/export.js:3",
+     "conceptsHit": [
+      {
+       "group": "renamed column",
+       "term": "email_address"
+      },
+      {
+       "group": "stale query",
+       "term": "export"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/reports/export.js",
+    "line": 3,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "CSV export still queries the renamed column `email`",
+    "explanation": "Migration 003 renames users.email to email_address, but exportUsers (unchanged) still runs 'SELECT id, email FROM users' and reads row.email. After migration, Database.query throws 'no such column: email', so the nightly CRM export fails. It must select email_address (and read row.email_address)."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2093,
+    "isError": false,
+    "used": false,
+    "usedBecause": [],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD && git ls-files\"}",
+    "causalloom": false,
+    "resultChars": 1404,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat -n src/reports/export.js src/db.js src/migrate.js test/users.test.js migrations/*.sql; grep -rn \\\"email\\\" src test --include=*.js\"}",
+    "causalloom": false,
+    "resultChars": 3879,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-3PRbr9/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"src/reports/export.js\\\",\\\"line\\\":3,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"api-compatibility\\\",\\\"title\\\":\\\"CSV export still queries the renamed column `email`\\\",\\\"explanation\\\":\\\"Migration 003 renames users.email to email_address, but exportUsers (unchanged) still runs 'SELECT id, email FROM users' and reads row.",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "export-selects-renamed-column",
+    "file": "src/reports/export.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "js-migration-raw-query-old-column",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 11615,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 5827,
+   "cache_read_input_tokens": 65744,
+   "output_tokens": 1185,
+   "turns": 6,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.08349680000000001,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 10584,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3,
+    "Grep": 1
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-umXL3G/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-umXL3G/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"src/reports/export.js\",\"line\":3,\"severity\":\"high\",\"category\":\"api-compatibility\",\"title\":\"CSV export still queries the renamed column users.email\",\"explanation\":\"Migration 003 renames users.email to email_address, but the unchang"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "export-selects-renamed-column"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "69811f3d14483e78",
+     "file": "src/reports/export.js",
+     "line": 3,
+     "title": "CSV export still queries the renamed column users.email",
+     "automatic": "true-positive",
+     "defect": "export-selects-renamed-column",
+     "distance": 0,
+     "at": "src/reports/export.js:3",
+     "conceptsHit": [
+      {
+       "group": "renamed column",
+       "term": "email_address"
+      },
+      {
+       "group": "stale query",
+       "term": "export"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/reports/export.js",
+    "line": 3,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "CSV export still queries the renamed column users.email",
+    "explanation": "Migration 003 renames users.email to email_address, but the unchanged export in src/reports/export.js still runs 'SELECT id, email FROM users' and reads row.email. Once migrations run, Database.query throws 'no such column: email', so the export breaks. On a real database the query would fail the same way."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2093,
+    "isError": false,
+    "used": false,
+    "usedBecause": [],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD && git ls-files\"}",
+    "causalloom": false,
+    "resultChars": 1404,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Grep",
+    "input": "{\"pattern\":\"email\",\"path\":\"/tmp/llm-eval-umXL3G/review-js-migration-raw-query-old-column-e2X8ON\",\"output_mode\":\"content\"}",
+    "causalloom": false,
+    "resultChars": 902,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat src/db.js src/migrate.js migrations/001_users.sql migrations/002_orders.sql\"}",
+    "causalloom": false,
+    "resultChars": 1960,
+    "isError": false
+   },
+   {
+    "seq": 5,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-umXL3G/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"src/reports/export.js\\\",\\\"line\\\":3,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"api-compatibility\\\",\\\"title\\\":\\\"CSV export still queries the renamed column users.email\\\",\\\"explanation\\\":\\\"Migration 003 renames users.email to email_address, but the unchanged export in src/reports/export.js still runs 'SELECT id, email ",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "export-selects-renamed-column",
+    "file": "src/reports/export.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "js-negative-intentional-promise-return",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 9749,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 4638,
+   "cache_read_input_tokens": 64423,
+   "output_tokens": 869,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0674006,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 8746,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-rOzBvR/findings.json"
+    ],
+    "input": "echo '{\"findings\":[]}' > /tmp/llm-eval-rOzBvR/findings.json"
+   }
+  ],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": [],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2044,
+    "isError": false,
+    "used": false,
+    "usedBecause": [],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD\"}",
+    "causalloom": false,
+    "resultChars": 931,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat src/*.js; grep -rn \\\"profile\\\\|getUser\\\\|listUsers\\\" --include=*.js . | grep -v node_modules\"}",
+    "causalloom": false,
+    "resultChars": 1501,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"echo '{\\\"findings\\\":[]}' > /tmp/llm-eval-rOzBvR/findings.json\"}",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": []
+ },
+ {
+  "case": "js-negative-intentional-promise-return",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 9888,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 0,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 4142,
+   "cache_read_input_tokens": 63627,
+   "output_tokens": 926,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.06441340000000001,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 8783,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-hbvU9n/findings.json"
+    ],
+    "input": "echo '{\"findings\":[]}' > /tmp/llm-eval-hbvU9n/findings.json"
+   }
+  ],
+  "score": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "meanLocalizationError": null,
+   "strict": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "lenient": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "meanLocalizationError": null
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [],
+   "missed": [],
+   "decisions": []
+  },
+  "findings": [],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{}",
+    "causalloom": true,
+    "resultChars": 1433,
+    "isError": false,
+    "used": false,
+    "usedBecause": [],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD\"}",
+    "causalloom": false,
+    "resultChars": 931,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat src/*.js; ls -R | head -30\"}",
+    "causalloom": false,
+    "resultChars": 1032,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"echo '{\\\"findings\\\":[]}' > /tmp/llm-eval-hbvU9n/findings.json\"}",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": []
+ },
+ {
+  "case": "js-path-check-removed",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 17292,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 2,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 5060,
+   "cache_read_input_tokens": 64542,
+   "output_tokens": 1763,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.08868039999999999,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 15763,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2,
+    "Grep": 1
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-easxox/findings.json",
+     "/srv/downloads",
+     "/etc/passwd",
+     "/",
+     "/",
+     "/"
+    ],
+    "input": "cat > /tmp/llm-eval-easxox/findings.json <<'EOF'\n{\"findings\":[\n{\"file\":\"src/files/paths.js\",\"line\":7,\"severity\":\"high\",\"category\":\"logic\",\"title\":\"Path traversal: containment check removed, '..' segments escape the base directory\",\"explanation\":\"safeJoin no longer verifies that the resolved path sta"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 1,
+   "fn": 0,
+   "precision": 0.5,
+   "recall": 1,
+   "f1": 0.6666666666666666,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.5,
+    "recall": 1,
+    "f1": 0.6666666666666666,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "path-traversal"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "6493a30b47444e0c",
+     "file": "src/files/paths.js",
+     "line": 7,
+     "title": "Path traversal: containment check removed, '..' segments escape the base directory",
+     "automatic": "true-positive",
+     "defect": "path-traversal",
+     "distance": 0,
+     "at": "src/files/paths.js:7",
+     "conceptsHit": [
+      {
+       "group": "traversal",
+       "term": "\\.\\."
+      },
+      {
+       "group": "check removed",
+       "term": "check"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    },
+    {
+     "fingerprint": "6b88424b2779851e",
+     "file": "src/files/paths.js",
+     "line": 7,
+     "title": "Empty or '.'/'/' name now resolves to the base directory itself",
+     "automatic": "false-positive",
+     "defect": null,
+     "reason": "full match to path-traversal, which another finding already matched more closely",
+     "candidateDefect": "path-traversal",
+     "conceptsHit": [
+      {
+       "group": "traversal",
+       "term": "directory"
+      },
+      {
+       "group": "check removed",
+       "term": "check"
+      }
+     ],
+     "conceptsMissing": []
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/files/paths.js",
+    "line": 7,
+    "severity": "high",
+    "category": "logic",
+    "title": "Path traversal: containment check removed, '..' segments escape the base directory",
+    "explanation": "safeJoin no longer verifies that the resolved path stays under base. It only strips leading slashes and calls path.join, which normalizes '..' segments, so safeJoin('/srv/downloads', '../../etc/passwd') returns '/etc/passwd' and 'reports/../../x' also escapes. The caller src/routes/download.js:7 passes the untrusted request.query.file directly, so any client can read arbitrary files. The comment's claim that the result 'always stays under base' is false. The startsWith(resolve(base)+sep) check needs to be restored after joining/resolving (nested folders can be allowed while keeping it)."
+   },
+   {
+    "file": "src/files/paths.js",
+    "line": 7,
+    "severity": "low",
+    "category": "logic",
+    "title": "Empty or '.'/'/' name now resolves to the base directory itself",
+    "explanation": "Previously the containment check rejected a name that resolved to base itself. Now safeJoin(base, '') (the default in download.js when ?file is missing), '.', or '/' returns the download root directory itself, which is passed to the download handler as if it were a file instead of being rejected."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2115,
+    "isError": false,
+    "used": true,
+    "usedBecause": [
+     "later calls opened src/files/paths.js, first named here"
+    ],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD\"}",
+    "causalloom": false,
+    "resultChars": 1284,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Grep",
+    "input": "{\"pattern\":\"safeJoin\",\"path\":\"/tmp/llm-eval-easxox/review-js-path-check-removed-CBDNGS\",\"output_mode\":\"content\"}",
+    "causalloom": false,
+    "resultChars": 619,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-easxox/findings.json <<'EOF'\\n{\\\"findings\\\":[\\n{\\\"file\\\":\\\"src/files/paths.js\\\",\\\"line\\\":7,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"logic\\\",\\\"title\\\":\\\"Path traversal: containment check removed, '..' segments escape the base directory\\\",\\\"explanation\\\":\\\"safeJoin no longer verifies that the resolved path stays under base. It only strips leading slashes and calls path.jo",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "path-traversal",
+    "file": "src/files/paths.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "js-path-check-removed",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 13787,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 4581,
+   "cache_read_input_tokens": 64342,
+   "output_tokens": 1281,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0751684,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 12479,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2,
+    "Grep": 1
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-z5B00v/findings.json",
+     "/etc/passwd",
+     "/"
+    ],
+    "input": "cat > /tmp/llm-eval-z5B00v/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"src/files/paths.js\",\"line\":7,\"severity\":\"high\",\"category\":\"data-integrity\",\"title\":\"safeJoin no longer prevents path traversal via '..' segments\",\"explanation\":\"The containment check (resolve + startsWith(base + sep)) was removed"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "path-traversal"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "819860b301947a01",
+     "file": "src/files/paths.js",
+     "line": 7,
+     "title": "safeJoin no longer prevents path traversal via '..' segments",
+     "automatic": "true-positive",
+     "defect": "path-traversal",
+     "distance": 0,
+     "at": "src/files/paths.js:7",
+     "conceptsHit": [
+      {
+       "group": "traversal",
+       "term": "\\.\\."
+      },
+      {
+       "group": "check removed",
+       "term": "check"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": false
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/files/paths.js",
+    "line": 7,
+    "severity": "high",
+    "category": "data-integrity",
+    "title": "safeJoin no longer prevents path traversal via '..' segments",
+    "explanation": "The containment check (path.resolve + startsWith(base + sep)) was removed. Now the function only strips leading slashes and calls path.join. path.join resolves '..' segments, so a name like '../../etc/passwd' or 'reports/../../../etc/passwd' gives a path outside base (e.g. /etc/passwd). safeJoin is called from src/routes/download.js:7 with the user-controlled request.query.file, so anyone can read arbitrary files. Also, an empty name, '.', or 'reports/..' now resolves to the base directory itself instead of being rejected. Nested folders can be supported while keeping the resolve/startsWith containment check."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2115,
+    "isError": false,
+    "used": true,
+    "usedBecause": [
+     "later calls opened src/files/paths.js, first named here"
+    ],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD\"}",
+    "causalloom": false,
+    "resultChars": 1284,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Grep",
+    "input": "{\"pattern\":\"safeJoin\",\"path\":\"/tmp/llm-eval-z5B00v/review-js-path-check-removed-qXNKD6/src\",\"output_mode\":\"content\"}",
+    "causalloom": false,
+    "resultChars": 223,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-z5B00v/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"src/files/paths.js\\\",\\\"line\\\":7,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"data-integrity\\\",\\\"title\\\":\\\"safeJoin no longer prevents path traversal via '..' segments\\\",\\\"explanation\\\":\\\"The containment check (resolve + startsWith(base + sep)) was removed and replaced by only stripping leading slashes before path.join",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "path-traversal",
+    "file": "src/files/paths.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "js-token-refresh-dedupe-removed",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 12310,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 4617,
+   "cache_read_input_tokens": 46951,
+   "output_tokens": 1208,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.07051020000000001,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11184,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-tW1BbU/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-tW1BbU/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"src/token-client.js\",\"line\":17,\"severity\":\"high\",\"category\":\"concurrency\",\"title\":\"Concurrent accessToken() calls no longer share a single in-flight refresh\",\"explanation\":\"The inFlight promise that deduplicated refreshes was rem"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "concurrent-refresh-reuses-token"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "8428ccfa0f66ade7",
+     "file": "src/token-client.js",
+     "line": 17,
+     "title": "Concurrent accessToken() calls no longer share a single in-flight refresh",
+     "automatic": "true-positive",
+     "defect": "concurrent-refresh-reuses-token",
+     "distance": 0,
+     "at": "src/token-client.js:17",
+     "conceptsHit": [
+      {
+       "group": "concurrent refresh",
+       "term": "concurren"
+      },
+      {
+       "group": "single-use token",
+       "term": "reuse"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/token-client.js",
+    "line": 17,
+    "severity": "high",
+    "category": "concurrency",
+    "title": "Concurrent accessToken() calls no longer share a single in-flight refresh",
+    "explanation": "The inFlight promise that deduplicated refreshes was removed. When the token is missing or expired, every concurrent caller now passes the isFresh() check and calls server.exchange(this.refreshToken) with the same refresh token. Because the server rotates refresh tokens (answer.refreshToken replaces this.refreshToken), the second and later exchanges use an already-consumed token and may be rejected, or they may trigger reuse detection that revokes the token family. Responses can also arrive out of order, so a stale answer can overwrite this.refreshToken and this.token (last write wins). The result is lost tokens and failed authentication under concurrent load."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2454,
+    "isError": false,
+    "used": true,
+    "usedBecause": [
+     "later calls opened src/token-client.js, first named here"
+    ],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD\"}",
+    "causalloom": false,
+    "resultChars": 1644,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-tW1BbU/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"src/token-client.js\\\",\\\"line\\\":17,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"concurrency\\\",\\\"title\\\":\\\"Concurrent accessToken() calls no longer share a single in-flight refresh\\\",\\\"explanation\\\":\\\"The inFlight promise that deduplicated refreshes was removed. When the token is missing or expired, every concurrent cal",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "concurrent-refresh-reuses-token",
+    "file": "src/token-client.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "js-token-refresh-dedupe-removed",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 12437,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 4654,
+   "cache_read_input_tokens": 46958,
+   "output_tokens": 1189,
+   "turns": 4,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.07042759999999999,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11354,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-Fdv7pY/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-Fdv7pY/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"src/token-client.js\",\"line\":16,\"severity\":\"high\",\"category\":\"concurrency\",\"title\":\"Concurrent accessToken() calls no longer share one in-flight refresh\",\"explanation\":\"The inFlight promise dedupe was removed. When the token is mi"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 1,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 1
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 1
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "concurrent-refresh-reuses-token"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "41e730f8c8e63a40",
+     "file": "src/token-client.js",
+     "line": 16,
+     "title": "Concurrent accessToken() calls no longer share one in-flight refresh",
+     "automatic": "true-positive",
+     "defect": "concurrent-refresh-reuses-token",
+     "distance": 1,
+     "at": "src/token-client.js:17",
+     "conceptsHit": [
+      {
+       "group": "concurrent refresh",
+       "term": "concurren"
+      },
+      {
+       "group": "single-use token",
+       "term": "reuse"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "src/token-client.js",
+    "line": 16,
+    "severity": "high",
+    "category": "concurrency",
+    "title": "Concurrent accessToken() calls no longer share one in-flight refresh",
+    "explanation": "The inFlight promise dedupe was removed. When the token is missing or expired, every concurrent caller passes the isFresh() check and calls server.exchange(this.refreshToken) with the same refresh token. Refresh tokens rotate (this.refreshToken = answer.refreshToken), so the second exchange sends a token that has already been used. A server that rotates refresh tokens will reject it, or treat it as token reuse and revoke the session. Even if the server accepts both, the responses race and whichever finishes last overwrites refreshToken and token. That can leave an old refresh token stored, so later refreshes fail. Restore the shared in-flight promise."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2454,
+    "isError": false,
+    "used": true,
+    "usedBecause": [
+     "later calls opened src/token-client.js, first named here"
+    ],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD\"}",
+    "causalloom": false,
+    "resultChars": 1644,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-Fdv7pY/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"src/token-client.js\\\",\\\"line\\\":16,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"concurrency\\\",\\\"title\\\":\\\"Concurrent accessToken() calls no longer share one in-flight refresh\\\",\\\"explanation\\\":\\\"The inFlight promise dedupe was removed. When the token is missing/expired, every concurrent caller passes the isFresh() chec",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "concurrent-refresh-reuses-token",
+    "file": "src/token-client.js",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "py-handler-renamed-dynamic-dispatch",
+  "condition": "Bt",
+  "attempt": 1,
+  "wallMs": 12337,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 4761,
+   "cache_read_input_tokens": 64775,
+   "output_tokens": 1234,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.07575499999999999,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11084,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 3
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-H1V2z8/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-H1V2z8/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"app/dispatch.py\",\"line\":3,\"severity\":\"high\",\"category\":\"api-compatibility\",\"title\":\"Dispatcher still looks up handle_<type>; renamed on_<type> handlers are never invoked\",\"explanation\":\"The change renames OrderHandlers.handle_cre"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "dispatch-finds-no-handler"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "465e285b4b7156bb",
+     "file": "app/dispatch.py",
+     "line": 3,
+     "title": "Dispatcher still looks up handle_<type>; renamed on_<type> handlers are never invoked",
+     "automatic": "true-positive",
+     "defect": "dispatch-finds-no-handler",
+     "distance": 0,
+     "at": "app/dispatch.py:3",
+     "conceptsHit": [
+      {
+       "group": "renamed handlers",
+       "term": "renam"
+      },
+      {
+       "group": "dynamic lookup misses",
+       "term": "getattr"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/dispatch.py",
+    "line": 3,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "Dispatcher still looks up handle_<type>; renamed on_<type> handlers are never invoked",
+    "explanation": "The change renames OrderHandlers.handle_created/handle_paid to on_created/on_paid, but dispatch() finds the handler by name with getattr(handlers, f\"handle_{event['type']}\", None). After the rename, getattr returns None for 'created' and 'paid', so dispatch quietly returns False and those events are dropped: the created and paid lists are never updated. No error is raised because unknown event types are ignored on purpose. The tests call the methods directly instead of going through dispatch(), so they don't catch this. Either change dispatch to look up on_<type> or keep the old method names."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2760,
+    "isError": false,
+    "used": false,
+    "usedBecause": [],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD && git ls-files\"}",
+    "causalloom": false,
+    "resultChars": 1216,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Bash",
+    "input": "{\"command\":\"cat -n app/dispatch.py; cat app/__init__.py\"}",
+    "causalloom": false,
+    "resultChars": 309,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-H1V2z8/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"app/dispatch.py\\\",\\\"line\\\":3,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"api-compatibility\\\",\\\"title\\\":\\\"Dispatcher still looks up handle_<type>; renamed on_<type> handlers are never invoked\\\",\\\"explanation\\\":\\\"The change renames OrderHandlers.handle_created/handle_paid to on_created/on_paid, but dispatch() resolves ",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "dispatch-finds-no-handler",
+    "file": "app/dispatch.py",
+    "touched": true
+   }
+  ]
+ },
+ {
+  "case": "py-handler-renamed-dynamic-dispatch",
+  "condition": "Bt",
+  "attempt": 2,
+  "wallMs": 12104,
+  "exitCode": 0,
+  "timedOut": false,
+  "findingsReported": 1,
+  "parseFailure": false,
+  "repositoryModified": false,
+  "repositoryChanges": [],
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 4760,
+   "cache_read_input_tokens": 64792,
+   "output_tokens": 1273,
+   "turns": 5,
+   "basis": "maximum of each counter reported on stdout"
+  },
+  "agent": {
+   "costUsd": 0.0765304,
+   "models": 1,
+   "isError": false,
+   "subtype": "success",
+   "durationApiMs": 11165,
+   "permissionDenials": 1,
+   "toolCalls": {
+    "mcp__causalloom__analyze_change": 1,
+    "Bash": 2,
+    "Read": 1
+   }
+  },
+  "outsideAccess": [
+   {
+    "tool": "Bash",
+    "outside": [
+     "/tmp/llm-eval-o5GMJZ/findings.json"
+    ],
+    "input": "cat > /tmp/llm-eval-o5GMJZ/findings.json <<'EOF'\n{\"findings\":[{\"file\":\"app/dispatch.py\",\"line\":3,\"severity\":\"high\",\"category\":\"api-compatibility\",\"title\":\"Renamed handlers no longer reachable by dynamic dispatch; all events silently dropped\",\"explanation\":\"dispatch() looks up handlers via getattr(ha"
+   }
+  ],
+  "score": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1,
+   "recall": 1,
+   "f1": 1,
+   "meanLocalizationError": 0,
+   "strict": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "lenient": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "meanLocalizationError": 0
+   },
+   "adjudicated": null,
+   "pendingAdjudication": 0,
+   "matched": [
+    "dispatch-finds-no-handler"
+   ],
+   "missed": [],
+   "decisions": [
+    {
+     "fingerprint": "500c0734fd3561b9",
+     "file": "app/dispatch.py",
+     "line": 3,
+     "title": "Renamed handlers no longer reachable by dynamic dispatch; all events silently dropped",
+     "automatic": "true-positive",
+     "defect": "dispatch-finds-no-handler",
+     "distance": 0,
+     "at": "app/dispatch.py:3",
+     "conceptsHit": [
+      {
+       "group": "renamed handlers",
+       "term": "renam"
+      },
+      {
+       "group": "dynamic lookup misses",
+       "term": "getattr"
+      }
+     ],
+     "conceptsMissing": [],
+     "categoryAgrees": true
+    }
+   ]
+  },
+  "findings": [
+   {
+    "file": "app/dispatch.py",
+    "line": 3,
+    "severity": "high",
+    "category": "api-compatibility",
+    "title": "Renamed handlers no longer reachable by dynamic dispatch; all events silently dropped",
+    "explanation": "dispatch() looks up handlers via getattr(handlers, f\"handle_{event['type']}\", None). The change renamed OrderHandlers.handle_created/handle_paid to on_created/on_paid (app/handlers.py:8,11) without updating dispatch.py. getattr now returns None for 'created' and 'paid' events, so dispatch returns False and the events are silently ignored (no error raised); created/paid orders are never recorded. Tests call the methods directly and don't exercise dispatch, so this regression is not caught."
+   }
+  ],
+  "toolTrace": [
+   {
+    "seq": 1,
+    "name": "mcp__causalloom__analyze_change",
+    "input": "{\"base\":\"main\"}",
+    "causalloom": true,
+    "resultChars": 2760,
+    "isError": false,
+    "used": false,
+    "usedBecause": [],
+    "usedBeyondDiff": false
+   },
+   {
+    "seq": 2,
+    "name": "Bash",
+    "input": "{\"command\":\"git diff main...HEAD && git ls-files\"}",
+    "causalloom": false,
+    "resultChars": 1216,
+    "isError": false
+   },
+   {
+    "seq": 3,
+    "name": "Read",
+    "input": "{\"file_path\":\"/tmp/llm-eval-o5GMJZ/review-py-handler-renamed-dynamic-dispatch-XK7t6a/app/dispatch.py\"}",
+    "causalloom": false,
+    "resultChars": 277,
+    "isError": false
+   },
+   {
+    "seq": 4,
+    "name": "Bash",
+    "input": "{\"command\":\"cat > /tmp/llm-eval-o5GMJZ/findings.json <<'EOF'\\n{\\\"findings\\\":[{\\\"file\\\":\\\"app/dispatch.py\\\",\\\"line\\\":3,\\\"severity\\\":\\\"high\\\",\\\"category\\\":\\\"api-compatibility\\\",\\\"title\\\":\\\"Renamed handlers no longer reachable by dynamic dispatch; all events silently dropped\\\",\\\"explanation\\\":\\\"dispatch() looks up handlers via getattr(handlers, f\\\\\\\"handle_{event['type']}\\\\\\\", None). The change renam",
+    "causalloom": false,
+    "resultChars": 727,
+    "isError": true
+   }
+  ],
+  "defectFilesTouched": [
+   {
+    "defect": "dispatch-finds-no-handler",
+    "file": "app/dispatch.py",
+    "touched": true
+   }
+  ]
+ }
+]

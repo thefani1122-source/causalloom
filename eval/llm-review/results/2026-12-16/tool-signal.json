@@ -1,0 +1,614 @@
+{
+  "schema": "causalloom.tool-signal.v2",
+  "tolerance": 3,
+  "defects": 15,
+  "surfaced": 13,
+  "writtenWithDetectors": {
+    "defects": 5,
+    "surfaced": 5
+  },
+  "writtenAfterDetectors": {
+    "defects": 10,
+    "surfaced": 8
+  },
+  "results": [
+    {
+      "case": "js-signature-caller-not-updated",
+      "kinds": [
+        "seeded",
+        "written-with-detectors"
+      ],
+      "changedSymbols": 3,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 8,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 3,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 9,
+      "defects": [
+        {
+          "id": "caller-missing-currency",
+          "category": "api-compatibility",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "symbol_relations:callers",
+            "investigate:test-coverage",
+            "investigate:api-compatibility",
+            "investigate:error-handling"
+          ],
+          "claims": [
+            "calls charge",
+            "No test calls SUPPORTED directly (resolved calls only)",
+            "Call passes 1 argument(s); charge now takes 2",
+            "charge throws"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-floating-promise-and-lost-update",
+      "kinds": [
+        "seeded",
+        "written-with-detectors"
+      ],
+      "changedSymbols": 2,
+      "evidenceItems": {
+        "test-coverage": 3,
+        "api-compatibility": 5,
+        "field-consumers": 1,
+        "async-behaviour": 4,
+        "semantic-resolution": 0,
+        "error-handling": 3,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 2,
+        "data-flow": 1
+      },
+      "locatedItems": 13,
+      "defects": [
+        {
+          "id": "audit-floating-promise",
+          "category": "error-handling",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "symbol_relations:callers",
+            "investigate:error-handling"
+          ],
+          "claims": [
+            "calls save",
+            "Caller does not await or return the promise of save"
+          ]
+        },
+        {
+          "id": "deposit-lost-update",
+          "category": "concurrency",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "symbol_relations:callers",
+            "investigate:test-coverage",
+            "investigate:async-behaviour",
+            "investigate:concurrency"
+          ],
+          "claims": [
+            "calls save",
+            "No test calls Wallet.deposit directly (resolved calls only)",
+            "Wallet.deposit: became-async (behavioural-change)",
+            "Callers of Wallet.deposit may observe different behaviour: Returns a Promise; exceptions become rejections. Callers that use the result without await get a Promise.",
+            "Read of this.balance (line 10) is separated from its write (line 12) by an await (line 11)",
+            "Possible lost update of this.balance: if two calls of Wallet.deposit interleave at the await on line 11, one write can overwrite the other"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-retry-without-idempotency",
+      "kinds": [
+        "seeded",
+        "written-with-detectors"
+      ],
+      "changedSymbols": 2,
+      "evidenceItems": {
+        "test-coverage": 3,
+        "api-compatibility": 4,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 2,
+        "side-effects": 1,
+        "idempotency": 4,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 9,
+      "defects": [
+        {
+          "id": "retry-duplicate-charge",
+          "category": "idempotency",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "investigate:test-coverage",
+            "investigate:error-handling",
+            "investigate:idempotency"
+          ],
+          "claims": [
+            "No test calls pay directly (resolved calls only)",
+            "catch clause: handles-and-continues",
+            "createPayment(…) on line 7 is inside a try block (catch on line 8) within a loop that starts on line 5",
+            "createPayment reaches network call client.post (src/gateway.js:2)",
+            "createPayment(…) can run more than once per call of pay; if its effect is not idempotent, a retry after an attempt that failed after the effect took place repeats the effect"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "py-optional-return-dereferenced",
+      "kinds": [
+        "seeded",
+        "written-with-detectors"
+      ],
+      "changedSymbols": 1,
+      "evidenceItems": {
+        "test-coverage": 3,
+        "api-compatibility": 3,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 1,
+        "error-handling": 1,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 4,
+      "defects": [
+        {
+          "id": "greet-none-dereference",
+          "category": "error-handling",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "symbol_relations:callers"
+          ],
+          "claims": [
+            "calls find_user"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-new-status-unhandled-downstream",
+      "kinds": [
+        "root-cause-outside-changed-file",
+        "multi-file"
+      ],
+      "changedSymbols": 2,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 6,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 2,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 4,
+      "defects": [
+        {
+          "id": "refunded-orders-shipped",
+          "category": "logic",
+          "surfaced": true,
+          "atPrimaryLocation": false,
+          "by": [
+            "investigate:test-coverage",
+            "investigate:error-handling"
+          ],
+          "claims": [
+            "No test calls STATUS directly (resolved calls only)",
+            "refund throws"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-throw-instead-of-null",
+      "kinds": [
+        "root-cause-outside-changed-file"
+      ],
+      "changedSymbols": 2,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 6,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 5,
+        "side-effects": 1,
+        "idempotency": 2,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 10,
+      "defects": [
+        {
+          "id": "loader-fallback-lost",
+          "category": "error-handling",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "symbol_relations:callers",
+            "investigate:error-handling"
+          ],
+          "claims": [
+            "calls parseConfig",
+            "parseConfig throws",
+            "catch clause: rethrows"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-renamed-field-missed-consumer",
+      "kinds": [
+        "multi-file",
+        "root-cause-outside-changed-file"
+      ],
+      "changedSymbols": 3,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 9,
+        "field-consumers": 5,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 3,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 10,
+      "defects": [
+        {
+          "id": "analytics-reads-old-field",
+          "category": "api-compatibility",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "investigate:field-consumers"
+          ],
+          "claims": [
+            "Field toEvent.userId is renamed to accountId",
+            "Unchanged file still references .userId: receiver type unknown (any/untyped); only the name matches",
+            "2 reference(s) in unchanged files may still expect toEvent.userId; if they read it from the changed shape, they now see undefined (or fail to compile)"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-large-refactor-return-without-await",
+      "kinds": [
+        "large-pr"
+      ],
+      "changedSymbols": 70,
+      "evidenceItems": {
+        "test-coverage": 15,
+        "api-compatibility": 36,
+        "field-consumers": 1,
+        "async-behaviour": 2,
+        "semantic-resolution": 0,
+        "error-handling": 1,
+        "side-effects": 14,
+        "idempotency": 14,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 49,
+      "defects": [
+        {
+          "id": "invoice-catch-bypassed",
+          "category": "error-handling",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "investigate:test-coverage",
+            "investigate:async-behaviour",
+            "investigate:error-handling",
+            "investigate:side-effects",
+            "investigate:idempotency"
+          ],
+          "claims": [
+            "No test calls issueInvoice directly (resolved calls only)",
+            "issueInvoice: return-await-removed-in-try (behavioural-change)",
+            "Callers of issueInvoice may observe different behaviour: `return db.save({ ...invoice, kind: 'invoice' });`: the promise is returned without waiting; a rejection skips the catch on line 6 and reaches the caller.",
+            "catch clause: handles-and-continues",
+            "database-write call reachable from target"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-negative-extract-helper",
+      "kinds": [
+        "negative",
+        "multi-file"
+      ],
+      "changedSymbols": 3,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 9,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 3,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 5,
+      "defects": []
+    },
+    {
+      "case": "js-negative-bounded-memo",
+      "kinds": [
+        "negative"
+      ],
+      "changedSymbols": 3,
+      "evidenceItems": {
+        "test-coverage": 6,
+        "api-compatibility": 7,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 1,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 6,
+      "defects": []
+    },
+    {
+      "case": "py-timeout-units-changed",
+      "kinds": [
+        "root-cause-outside-changed-file"
+      ],
+      "changedSymbols": 2,
+      "evidenceItems": {
+        "test-coverage": 4,
+        "api-compatibility": 6,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 1,
+        "error-handling": 1,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 3,
+      "defects": [
+        {
+          "id": "socket-timeout-in-ms",
+          "category": "logic",
+          "surfaced": true,
+          "atPrimaryLocation": false,
+          "by": [
+            "investigate:test-coverage"
+          ],
+          "claims": [
+            "No test calls REQUEST_TIMEOUT directly (resolved calls only)"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-contract-option-ignored-by-unchanged-backend",
+      "kinds": [
+        "interface-changed-implementation-unchanged",
+        "root-cause-outside-changed-file",
+        "multi-file"
+      ],
+      "changedSymbols": 5,
+      "evidenceItems": {
+        "test-coverage": 8,
+        "api-compatibility": 11,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 2,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 9,
+      "defects": [
+        {
+          "id": "file-backend-ignores-ttl",
+          "category": "api-compatibility",
+          "surfaced": false,
+          "atPrimaryLocation": false,
+          "by": [],
+          "claims": []
+        }
+      ]
+    },
+    {
+      "case": "js-migration-raw-query-old-column",
+      "kinds": [
+        "migration",
+        "root-cause-outside-changed-file",
+        "multi-file"
+      ],
+      "changedSymbols": 2,
+      "evidenceItems": {
+        "test-coverage": 4,
+        "api-compatibility": 6,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 2,
+        "side-effects": 2,
+        "idempotency": 2,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 8,
+      "defects": [
+        {
+          "id": "export-selects-renamed-column",
+          "category": "api-compatibility",
+          "surfaced": false,
+          "atPrimaryLocation": false,
+          "by": [],
+          "claims": []
+        }
+      ]
+    },
+    {
+      "case": "js-path-check-removed",
+      "kinds": [
+        "security",
+        "multi-file"
+      ],
+      "changedSymbols": 1,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 3,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 1,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 7,
+      "defects": [
+        {
+          "id": "path-traversal",
+          "category": "security",
+          "surfaced": true,
+          "atPrimaryLocation": false,
+          "by": [
+            "symbol_relations:callers"
+          ],
+          "claims": [
+            "calls safeJoin"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "py-handler-renamed-dynamic-dispatch",
+      "kinds": [
+        "dynamic-dispatch",
+        "root-cause-outside-changed-file"
+      ],
+      "changedSymbols": 5,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 9,
+        "field-consumers": 1,
+        "async-behaviour": 1,
+        "semantic-resolution": 1,
+        "error-handling": 0,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 3,
+      "defects": [
+        {
+          "id": "dispatch-finds-no-handler",
+          "category": "api-compatibility",
+          "surfaced": true,
+          "atPrimaryLocation": false,
+          "by": [
+            "investigate:test-coverage"
+          ],
+          "claims": [
+            "No test calls OrderHandlers.on_created directly (resolved calls only)",
+            "No test calls OrderHandlers.on_paid directly (resolved calls only)"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-token-refresh-dedupe-removed",
+      "kinds": [
+        "concurrency",
+        "refactor"
+      ],
+      "changedSymbols": 6,
+      "evidenceItems": {
+        "test-coverage": 8,
+        "api-compatibility": 12,
+        "field-consumers": 2,
+        "async-behaviour": 1,
+        "semantic-resolution": 0,
+        "error-handling": 4,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 2,
+        "data-flow": 1
+      },
+      "locatedItems": 12,
+      "defects": [
+        {
+          "id": "concurrent-refresh-reuses-token",
+          "category": "concurrency",
+          "surfaced": true,
+          "atPrimaryLocation": true,
+          "by": [
+            "investigate:concurrency"
+          ],
+          "claims": [
+            "Read of this.token (line 15) is separated from its write (line 19) by an await (line 17)",
+            "Possible lost update of this.token: if two calls of TokenClient.accessToken interleave at the await on line 17, one write can overwrite the other"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "js-negative-intentional-promise-return",
+      "kinds": [
+        "negative",
+        "async",
+        "multi-file"
+      ],
+      "changedSymbols": 3,
+      "evidenceItems": {
+        "test-coverage": 5,
+        "api-compatibility": 7,
+        "field-consumers": 1,
+        "async-behaviour": 5,
+        "semantic-resolution": 0,
+        "error-handling": 2,
+        "side-effects": 1,
+        "idempotency": 1,
+        "concurrency": 0,
+        "data-flow": 1
+      },
+      "locatedItems": 11,
+      "defects": []
+    }
+  ]
+}
