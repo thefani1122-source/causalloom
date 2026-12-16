@@ -120,6 +120,37 @@ function rustEnvironment(root) {
   return { fingerprint: hash(parts.map(file => { try { return [file, hash(readFileSync(path.join(root, file), 'utf8'))]; } catch { return [file, null]; } })), details };
 }
 
+/**
+ * rust-analyzer loads the workspace with `cargo metadata`, which creates or updates Cargo.lock.
+ * Recent rust-analyzer redirects that lockfile to a scratch path; older versions write it into
+ * the repository. The oldest release this project verified not to write one (on a crate without Cargo.lock) is below; older ones
+ * are not started unless CAUSALLOOM_RUST_ANALYZER_UNVERIFIED=1. Whatever the version, lockfiles are
+ * compared before and after every run, and a change is reported (never undone).
+ */
+export const RUST_ANALYZER_VERIFIED_SINCE = '2025-09-14'; // 1.90.0; bisected: 1.89.0 (2025-08-04) creates Cargo.lock, 1.90, 1.91, 1.93 and 1.97 do not
+
+/** Release date from `rust-analyzer --version`, e.g. "rust-analyzer 1.97.0 (2d8144b 2026-07-07)". */
+export function rustAnalyzerDate(versionText) {
+  return /\b(\d{4}-\d{2}-\d{2})\)?\s*$/.exec(String(versionText).trim())?.[1] ?? null;
+}
+
+/** Content hash (or null when absent) of the Cargo.lock next to every Cargo.toml and at the root. */
+export function cargoLockState(root) {
+  const manifests = configFilesOnDisk(root, ['Cargo.toml', '*/Cargo.toml']);
+  const dirs = new Set(['.', ...manifests.map(file => path.posix.dirname(file))]);
+  const state = {};
+  for (const dir of [...dirs].slice(0, 500)) {
+    const file = dir === '.' ? 'Cargo.lock' : `${dir}/Cargo.lock`;
+    try { state[file] = hash(readFileSync(path.join(root, file))); } catch { state[file] = null; }
+  }
+  return state;
+}
+
+export function cargoLockChanges(before, after) {
+  return Object.keys({ ...before, ...after }).filter(file => (before[file] ?? null) !== (after[file] ?? null))
+    .map(file => ({ file, change: before[file] == null ? 'created' : after[file] == null ? 'removed' : 'modified' }));
+}
+
 export class SemanticService {
   /**
    * @param {{ root: string, cacheDir?: string|null, languages?: string[], servers?: object, python?: { interpreter?: string },
@@ -167,6 +198,14 @@ export class SemanticService {
     const server = this.servers[language];
     const executable = onPath(server.command);
     if (!executable) throw new Error(`${server.command} is not installed (not found on PATH)`);
+    if (language === 'rust' && path.basename(server.command) === 'rust-analyzer' && process.env.CAUSALLOOM_RUST_ANALYZER_UNVERIFIED !== '1') {
+      let versionText = '';
+      try { versionText = execFileSync(executable, ['--version'], { cwd: os.tmpdir(), timeout: 20000, encoding: 'utf8', env: { ...process.env, RUSTUP_AUTO_INSTALL: '0' }, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* reported below */ }
+      const date = rustAnalyzerDate(versionText);
+      if (!date || date < RUST_ANALYZER_VERIFIED_SINCE) {
+        throw new Error(`${versionText || 'rust-analyzer (version unknown)'} is not started: versions released before ${RUST_ANALYZER_VERIFIED_SINCE} were not verified to keep cargo metadata from creating or updating Cargo.lock in the repository (1.89 does). Install a newer rust-analyzer, or set CAUSALLOOM_RUST_ANALYZER_UNVERIFIED=1 to accept that risk; a changed lockfile is then reported`);
+      }
+    }
     let quiescentResolve;
     const quiescent = new Promise(resolve => { quiescentResolve = resolve; if (!server.waitForQuiescent) resolve(); });
     const diagnostics = new Map();
@@ -301,6 +340,18 @@ export class SemanticService {
       state = await this.#start(language, environment);
       return state;
     };
+    // Read-only check: lockfiles before the server can run cargo, compared again before returning.
+    const locksBefore = language === 'rust' ? cargoLockState(this.root) : null;
+    const checkWrites = async () => {
+      if (!locksBefore) return;
+      const changes = cargoLockChanges(locksBefore, cargoLockState(this.root));
+      if (!changes.length) return;
+      const list = changes.map(item => `${item.file} ${item.change}`).join(', ');
+      out.environment.issues.push(`The repository changed while rust-analyzer ran (${list}); CausalLoom did not undo it. The server is stopped for this session.`);
+      out.repositoryChanges = changes;
+      await this.#stop(language);
+      this.unavailable.set(language, `${server.command} changed the repository (${list}); stopped`);
+    };
     // The server version is part of the cache identity, so the server is started first (lazily, once per engine).
     let cache;
     try {
@@ -308,10 +359,11 @@ export class SemanticService {
       identity = { ...identity, server: state.version };
       cache = await this.#loadCache(language, index.snapshot.id, identity);
     } catch (error) {
-      const reason = `${server.command}: ${String(error.message).slice(0, 200)}`;
+      const reason = `${server.command}: ${String(error.message).slice(0, 600)}`;
       this.unavailable.set(language, reason);
       out.unavailable = reason;
       out.unknowns.push('No semantic answers: the review continues with CausalLoom\'s own (syntactic/heuristic) relationships.');
+      await checkWrites();
       return out;
     }
     const answers = cache.answers;
@@ -394,6 +446,7 @@ export class SemanticService {
     out.counts = Object.fromEntries(['agree', 'conflict', 'gain', 'server-external', 'server-none', 'server-non-symbol', 'ours-only', 'position-not-found', 'error'].map(key => [key, out.calls.filter(item => item.outcome === key).length]));
     if (language === 'python') out.unknowns.push('Pyright does not see monkeypatching, setattr/getattr with computed names, dynamic imports, decorators that replace functions at runtime, or star-import side effects; such sites stay unresolved.');
     else out.unknowns.push('rust-analyzer runs without build scripts and proc macros: items generated by them, cfg-disabled code and macro-expanded calls may be missing.');
+    await checkWrites();
     return out;
   }
 }

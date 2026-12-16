@@ -136,8 +136,8 @@ const installed = (command, args = ['--version']) => spawnSync(command, args, { 
 const hasPyright = installed('pyright');
 const hasRustAnalyzer = installed('rust-analyzer') && installed('cargo');
 // The optional semantic-servers CI job sets this, so a missing server fails there instead of skipping.
-if (process.env.CAUSALLOOM_REQUIRE_SEMANTIC_SERVERS === '1' && !(hasPyright && hasRustAnalyzer)) {
-  test('semantic servers are required in this job', () => { assert.fail(`pyright installed: ${hasPyright}; rust-analyzer and cargo installed: ${hasRustAnalyzer}`); });
+if (process.env.CAUSALLOOM_REQUIRE_SEMANTIC_SERVERS === '1' && !(hasPyright && hasRustAnalyzer && process.env.CAUSALLOOM_TEST_OLD_RUST_ANALYZER_BIN)) {
+  test('semantic servers are required in this job', () => { assert.fail(`pyright installed: ${hasPyright}; rust-analyzer and cargo installed: ${hasRustAnalyzer}; old rust-analyzer: ${process.env.CAUSALLOOM_TEST_OLD_RUST_ANALYZER_BIN ?? 'not set'}`); });
 }
 
 async function changedRepo(baseFiles, headFiles) {
@@ -193,4 +193,43 @@ test('rust-analyzer: trait method dispatch on a concrete type, with build script
     assert.equal(result.counts.conflict, 0);
     assert.equal(git(root, ['status', '--porcelain']).trim(), '', 'the repository is unchanged (no Cargo.lock, no target/)');
   } finally { await engine.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+// Read-only guard for rust-analyzer versions that let cargo metadata write Cargo.lock into the repository.
+// CAUSALLOOM_TEST_OLD_RUST_ANALYZER_BIN points at such a toolchain's bin directory (1.89.0); the optional CI job sets it.
+import { rustAnalyzerDate, cargoLockChanges, RUST_ANALYZER_VERIFIED_SINCE } from '../src/semantic/lsp-service.mjs';
+
+test('rust-analyzer version dates and lockfile comparison', () => {
+  assert.equal(rustAnalyzerDate('rust-analyzer 1.89.0 (2948388 2025-08-04)'), '2025-08-04');
+  assert.equal(rustAnalyzerDate('rust-analyzer 0.3.2600-standalone (abc1234 2026-03-02)'), '2026-03-02');
+  assert.equal(rustAnalyzerDate('rust-analyzer'), null);
+  assert.ok('2025-08-04' < RUST_ANALYZER_VERIFIED_SINCE && '2025-09-14' >= RUST_ANALYZER_VERIFIED_SINCE);
+  assert.deepEqual(cargoLockChanges({ 'Cargo.lock': null, 'a/Cargo.lock': 'x' }, { 'Cargo.lock': 'y', 'a/Cargo.lock': 'z' }), [{ file: 'Cargo.lock', change: 'created' }, { file: 'a/Cargo.lock', change: 'modified' }]);
+});
+
+const oldRa = process.env.CAUSALLOOM_TEST_OLD_RUST_ANALYZER_BIN;
+test('an old rust-analyzer is not started; if allowed anyway, the lockfile it writes is reported, not hidden or undone', { skip: oldRa ? false : 'CAUSALLOOM_TEST_OLD_RUST_ANALYZER_BIN is not set', timeout: 400000 }, async () => {
+  const root = await changedRepo({ 'Cargo.toml': '[package]\nname = "old"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub fn a() -> u8 { 1 }\n' }, { 'src/lib.rs': 'pub fn a() -> u8 { 2 }\npub fn b() -> u8 { a() }\n' });
+  const servers = { rust: { command: path.join(oldRa, 'rust-analyzer'), env: { PATH: `${oldRa}${path.delimiter}${process.env.PATH}` } } };
+  const run = async () => {
+    const engine = new Engine(root, { cacheDir: false, semantic: { languages: ['rust'], servers } });
+    try {
+      const { changeSet } = await engine.changeSet({ base: 'HEAD~1', head: 'HEAD', useMergeBase: false });
+      const { results: [result] } = await engine.semanticEvidence({ changeSet, symbolIds: changeSet.symbols.map(symbol => symbol.id) });
+      return result;
+    } finally { await engine.close(); }
+  };
+  try {
+    const refused = await run();
+    assert.match(refused.unavailable, /not started: versions released before/);
+    assert.equal(git(root, ['status', '--porcelain']).trim(), '', 'nothing was run, nothing changed');
+    process.env.CAUSALLOOM_RUST_ANALYZER_UNVERIFIED = '1';
+    const allowed = await run();
+    assert.deepEqual(allowed.repositoryChanges, [{ file: 'Cargo.lock', change: 'created' }]);
+    assert.ok(allowed.environment.issues.some(issue => /did not undo it/.test(issue)));
+    assert.equal(git(root, ['status', '--porcelain']).trim(), '?? Cargo.lock', 'reported, and left for the user to see');
+  } finally {
+    delete process.env.CAUSALLOOM_RUST_ANALYZER_UNVERIFIED;
+    await rm(root, { recursive: true, force: true });
+  }
 });

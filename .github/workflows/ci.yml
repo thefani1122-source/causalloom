@@ -30,9 +30,13 @@ jobs:
           python-version: '3.12'
       - run: npm install --ignore-scripts
       - run: npm install --global pyright@1.1.414
-      - run: rustup toolchain install 1.89.0 --profile minimal --component rust-analyzer --component rust-src
-      - run: rustup default 1.89.0
+      - run: rustup toolchain install 1.97.0 --profile minimal --component rust-analyzer --component rust-src
+      - run: rustup default 1.97.0
+      # 1.89.0 lets cargo metadata create Cargo.lock in the repository: used to test that such a
+      # version is refused by default, and that a write is reported when it is allowed anyway.
+      - run: rustup toolchain install 1.89.0 --profile minimal --component rust-analyzer
       - run: pyright --version && rust-analyzer --version && cargo --version
       - run: node --test test/semantic-service.test.mjs
         env:
           CAUSALLOOM_REQUIRE_SEMANTIC_SERVERS: '1'
+          CAUSALLOOM_TEST_OLD_RUST_ANALYZER_BIN: /home/runner/.rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin
