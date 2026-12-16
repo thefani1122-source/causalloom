@@ -15,13 +15,13 @@ const SERVER_INFO = { name: 'causalloom', version: JSON.parse(readFileSync(new U
 const MODERN_PROTOCOL_VERSION = '2026-07-28';
 const LEGACY_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18'];
 const SUPPORTED_PROTOCOL_VERSIONS = [MODERN_PROTOCOL_VERSION, ...LEGACY_PROTOCOL_VERSIONS];
-const SERVER_INSTRUCTIONS = 'CausalLoom is read-only code intelligence for review. It supplies evidence; you remain the reviewer and decide. Every relationship carries a resolution (resolved/possible/ambiguous/external/unresolved) and an evidence class (observed-source-fact, static-derived, heuristic-inference); do not treat heuristic or name-only matches as established. Static findings are candidates, never confirmed bugs: inspect exact spans and reproduce behavior before reporting a defect. Zero findings does not mean bug-free. For a change: analyze_change, then get_context per review unit, change_impact, investigate, read_source, record_hypothesis, review_coverage.';
+const SERVER_INSTRUCTIONS = 'CausalLoom is read-only code intelligence for review. It supplies evidence; you remain the reviewer and decide. Every relationship carries a resolution (resolved/possible/ambiguous/external/unresolved) and an evidence class (observed-source-fact, static-derived, heuristic-inference); do not treat heuristic or name-only matches as established. Static findings are candidates, never confirmed bugs: inspect exact spans and reproduce behavior before reporting a defect. Zero findings does not mean bug-free. For a change: analyze_change, then get_context per review unit, change_impact, investigate with the concern that fits the kind of change (analyze_change behaviourSignals name it), read_source, record_hypothesis, review_coverage. Using these tools is optional: skip any step that does not help the review, and do not report a change as correct because the tools found nothing.';
 const MAX_REVIEW_PAGE = 100;
 const DEFAULT_REVIEW_PAGE = 30;
 const TOOLS = [
   {
     name: 'review_repository',
-    description: 'Review the current repository using CausalLoom causal-path analysis. Defaults to changed files when the worktree has changes, otherwise the full repository. Read-only. Returns a paginated structured report; every finding is a candidate that the agent must independently verify.',
+    description: "Use when: you want CausalLoom's whole-repository or diff-scoped candidate report (the older path-based analysis) rather than the change-set tools. Answers: which source-to-effect paths look worth checking. Inputs: optional request, scope (auto/diff/repo/path/tests), base, path, paging. Returns: a paginated report of candidate findings with ids. Uncertainty: every finding is a heuristic candidate, not a confirmed bug; zero findings does not mean correct. Next: investigate_finding {findingId}, read_source_evidence. For reviewing a diff prefer analyze_change.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -37,12 +37,12 @@ const TOOLS = [
   },
   {
     name: 'inspect_repository',
-    description: 'Return a fresh repository inventory, function index and causal graph size. Use this to orient before deeper review.',
+    description: "Use when: you need a quick inventory of the older analysis (files, function index, causal graph size). Answers: what the path-based analyzer indexed. Inputs: paging. Returns: inventory and a page of functions. Uncertainty: function relationships here are name/binding based. Next: repository_overview for adapter capabilities and resolution statistics.",
     inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum functions returned (default 150).' }, offset: { type: 'integer', minimum: 0, maximum: 100000, description: 'Function offset (default 0).' } }, additionalProperties: false }
   },
   {
     name: 'list_causal_candidates',
-    description: 'List source-to-effect candidate paths from the current analysis snapshot. Candidates are not confirmed bugs. Separate application findings from test and fixture findings. Results are paginated.',
+    description: "Use when: you already ran review_repository and want to page or filter its candidates by surface (application vs test-or-fixture). Answers: which candidate paths exist in the current snapshot. Inputs: surface, paging. Returns: candidates with ids. Uncertainty: candidates are not confirmed bugs. Next: investigate_finding {findingId}.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -55,7 +55,7 @@ const TOOLS = [
   },
   {
     name: 'read_source_evidence',
-    description: 'Read exact source lines from the same freshly indexed repository snapshot used by the analysis tools. Read-only, path traversal is rejected, and the result includes the snapshot ID and file hash.',
+    description: "Use when: you need exact lines from the snapshot the older analysis tools used (for example to check a finding). Answers: what the code at these lines says. Inputs: repository-relative path, startLine, endLine (at most 120 lines). Returns: numbered lines, snapshot id and file hash. Uncertainty: none about the text; it is the snapshot as read. Next: read_source for change-set snapshots or symbol ids.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -68,7 +68,7 @@ const TOOLS = [
   },
   {
     name: 'explain_function',
-    description: 'Explain the indexed calls, inputs, outputs and connected behavior around an exact function name. Names must resolve uniquely to an indexed function.',
+    description: "Use when: you know an exact function name and want its indexed calls, inputs, outputs and connected behaviour from the older analyzer. Answers: what this function touches. Inputs: an exact name that resolves to one indexed function. Returns: calls, parameters, effects. Uncertainty: call edges are name/binding based; ambiguous names are refused. Next: find_symbols + symbol_relations for resolution-labelled edges.",
     inputSchema: {
       type: 'object',
       properties: { name: { type: 'string', minLength: 1, description: 'Exact function or method name.' } },
@@ -77,7 +77,7 @@ const TOOLS = [
   },
   {
     name: 'investigate_finding',
-    description: 'Build a bounded, snapshot-consistent proof dossier for one exact candidate ID: source/sink excerpts, causal-path evidence, enclosing function contexts, hashes, guard evidence and falsification questions. Read-only; it does not claim the candidate is a bug.',
+    description: "Use when: you are checking one candidate from review_repository/list_causal_candidates. Answers: what evidence supports or would refute this candidate. Inputs: findingId. Returns: a bounded dossier: source/sink excerpts, path evidence, enclosing functions, hashes, guard evidence, falsification questions. Uncertainty: it never claims the candidate is a bug. Next: read_source_evidence, then record_hypothesis with what you concluded.",
     inputSchema: {
       type: 'object',
       properties: { findingId: { type: 'string', minLength: 1, maxLength: 200, description: 'Exact finding ID returned by review_repository or list_causal_candidates.' } },

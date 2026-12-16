@@ -14,14 +14,19 @@ When the user asks to review code, use CausalLoom as a deterministic evidence in
 
 For a pull request, branch or working change, start with the engine tools. They describe the change and its reach; they do not judge it.
 
-1. `repository_overview`: see which languages are analyzed semantically (TypeScript/JavaScript) and which only syntactically (Python, Rust: their call relations are heuristic).
-2. `analyze_change` (`base`, optional `head`): get changed symbols classified as added/removed/modified/interface-changed/formatting-only/moved, API-surface and dependency changes, and review units with a suggested reading order. Keep the returned `changeSetId`.
-3. Work unit by unit: `get_context {unit, depth: "direct"}`, then `depth: "impact"` where callers or tests matter. Expand anything listed in `omitted` only if you need it.
-4. `change_impact` for unchanged callers, implementations, tests and references left to removed symbols.
-5. `investigate` with a specific concern (`api-compatibility`, `error-handling`, `concurrency`, `idempotency`, `side-effects`, `test-coverage`, `data-flow`) when a unit raises that question.
-6. `read_source` to confirm every location you rely on. Relations labelled `heuristic-inference` must be checked in the source before you use them; `unresolved` means unknown, not absent.
-7. `record_hypothesis` to keep track of suspected defects and their evidence: `candidate` → `supported-by-static-evidence` → `reproduced` (only after you ran something) or `disproven`/`inconclusive`.
-8. `review_coverage` before you finish, to see which units and changed symbols you have not examined and where the analysis was uncertain.
+1. `repository_overview`: see which languages are analyzed semantically (TypeScript/JavaScript) and which only syntactically (Python, Rust: their call relations are heuristic), and whether Pyright or rust-analyzer can be asked (`semanticServers`).
+2. `analyze_change` (`base`, optional `head`): get changed symbols classified as added/removed/modified/interface-changed/formatting-only/moved, API-surface and dependency changes, review units with a suggested reading order, and `behaviourSignals` (fields renamed/removed/retyped with references left in unchanged files, async behaviour changes, semantic-server status). Keep the returned `changeSetId`.
+3. `list_changes {unit}` to see what a unit contains.
+4. Work unit by unit: `get_context {unit, depth: "direct"}`, then `depth: "impact"` where callers or tests matter. Expand anything listed in `omitted` only if you need it.
+5. `change_impact` for unchanged callers, implementations, tests and references left to removed symbols.
+6. `investigate` with the concern that fits the kind of change: `field-consumers` (renamed/removed/retyped fields), `async-behaviour` (await/async/Promise edits), `api-compatibility` (exported contracts), `semantic-resolution` (Python/Rust, needs `CAUSALLOOM_SEMANTIC` and an installed server), `idempotency`, `side-effects`, `concurrency`, `error-handling`, `data-flow`, `test-coverage`.
+7. Expand only what you need (`symbol_relations`, `find_symbols`, `omitted` hints).
+8. `read_source` to confirm every location you rely on. Relations labelled `heuristic-inference` and name-only field references must be checked in the source before you use them; `unresolved` means unknown, not absent.
+9. If the user permits execution, run the narrowest relevant tests in a scratch location. CausalLoom never executes code.
+10. `record_hypothesis` to keep track of suspected defects and their evidence: `candidate` → `supported-by-static-evidence` → `reproduced` (only after you ran something) or `disproven`/`inconclusive`. Rejecting a hypothesis is always allowed and blocks nothing. Then `review_coverage` to see which units and changed symbols you have not examined.
+11. Report supported defects with locations, and list what remains unresolved or unexamined. Never call a change correct because the tools found nothing.
+
+These tools are optional aids; skip a step that does not help.
 
 ## Source-to-effect candidates (TypeScript/JavaScript)
 

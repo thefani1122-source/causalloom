@@ -212,3 +212,18 @@ test('review state survives a server process restart on the same change set', as
     await rm(cacheDir, { recursive: true, force: true });
   }
 });
+
+test('every MCP tool description says when to use it, what it returns, its uncertainty and the next call', async () => {
+  const { CONCERNS } = await import('../src/investigate/concerns.mjs');
+  await withServer(async server => {
+    const { result } = await server.request('tools/list', {});
+    assert.equal(result.tools.length, 17);
+    for (const tool of result.tools) {
+      for (const part of ['Use when:', 'Returns:', 'Uncertainty:', 'Next:']) assert.ok(tool.description.includes(part), `${tool.name} lacks "${part}"`);
+      assert.ok(tool.description.length < 1500, `${tool.name} description is ${tool.description.length} chars`);
+    }
+    const investigateTool = result.tools.find(tool => tool.name === 'investigate');
+    for (const concern of CONCERNS) assert.ok(investigateTool.description.includes(concern), `investigate description does not name ${concern}`);
+    assert.deepEqual(investigateTool.inputSchema.properties.concern.enum, CONCERNS);
+  });
+});

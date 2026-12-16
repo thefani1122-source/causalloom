@@ -29,52 +29,52 @@ const object = (properties, required = []) => ({ type: 'object', properties, ...
 export const INTEL_TOOLS = [
   {
     name: 'repository_overview',
-    description: 'Snapshot identity, Git state, languages and what each language adapter can and cannot establish (semantic vs syntactic vs heuristic), packages, file roles, and index resolution statistics. Call first to calibrate how much to trust relationships in this repository.',
+    description: "Use when: first, before trusting any relationship in a repository you have not calibrated. Answers: how much can CausalLoom establish here? Returns: snapshot identity, Git state, languages, per-adapter capability (TypeScript is compiler-based; Python and Rust are syntactic), resolution statistics (including property references), semantic server status, and the evidence classes. Uncertainty: statistics describe the index, not correctness. Next: analyze_change for a diff; find_symbols to look something up.",
     inputSchema: object({})
   },
   {
     name: 'find_symbols',
-    description: 'Search indexed declarations (functions, methods, classes, interfaces, types, fields…) by name or qualified name. Returns symbol ids for the other tools.',
+    description: "Use when: you need a symbol id (s:\u2026) for a name you saw in the diff or the source. Answers: where is X declared? Inputs: query (name or qualified name), optional kind, path, exportedOnly, includeTests, paging. Returns: matching declarations with ids, locations and signatures. Uncertainty: name matches only; several results can share a name. Next: symbol_relations, get_context, read_source.",
     inputSchema: object({ query: str('Name, qualified name (Class.method) or file path fragment.', 300), kind: str('Optional symbol kind filter (function, method, class, interface, …).', 40), path: str('Optional repository-relative path or directory prefix.'), exportedOnly: bool('Only exported symbols.'), includeTests: bool('Include symbols in test files (default true).'), ...page(100, 25), ...changeSetArg })
   },
   {
     name: 'symbol_relations',
-    description: 'One relationship of one symbol: callers, callees, implementations (subtypes/overrides), supertypes, references (TypeScript checker; heuristic elsewhere), importers/imports of its file, or bounded transitive_callers. Each edge states resolution (resolved/possible/ambiguous/external/unresolved), the method that established it and its evidence class. Name-only matches are reported separately and are not call evidence.',
+    description: "Use when: you need one specific relationship of one symbol, such as who calls it or what implements it. Answers: callers / callees / implementations / supertypes / references / importers / imports / transitive_callers. Inputs: symbolId, relation, optional maxDepth for transitive_callers, paging. Returns: edges, each with resolution (resolved/possible/ambiguous/external/unresolved), the method that established it and its evidence class; name-only matches are listed separately and are not call evidence. Uncertainty: dynamic dispatch, reflection and unresolved calls stay unresolved; Python/Rust edges are heuristic. Next: read_source on an edge's location; get_context for a packet.",
     inputSchema: object({ symbolId: str('Symbol id (s:…).', 200), relation: { type: 'string', enum: RELATIONS, description: 'Relationship to return.' }, maxDepth: int('transitive_callers depth (1-6, default 3).', 1, 6), ...page(200, 40), ...changeSetArg }, ['symbolId', 'relation'])
   },
   {
     name: 'read_source',
-    description: 'Exact source lines from the indexed snapshot (any indexed language or manifest), with the file content hash. Give path+startLine+endLine, or symbolId to read a declaration with optional surrounding lines.',
+    description: "Use when: before you state anything about code, to read the exact lines (any indexed file or manifest). Answers: what the code at this location says. Inputs: path+startLine+endLine, or symbolId (with optional surrounding lines), optional changeSetId to read the head snapshot of that change. Returns: numbered lines and the file content hash. Uncertainty: none about the text. Next: record_hypothesis once you have checked a suspicion.",
     inputSchema: object({ path: str('Repository-relative path.'), startLine: int('First line (1-based).', 1, 10_000_000), endLine: int('Last line (at most 400 lines per call).', 1, 10_000_000), symbolId: str('Symbol id (s:…) to read instead of a line range.', 200), contextLines: int('Lines around a symbol (0-40, default 0).', 0, 40), ...changeSetArg })
   },
   {
     name: 'analyze_change',
-    description: 'Analyze a diff (base…head, default: merge-base with the default branch … working tree): changed files with category and hunks, changed symbols classified as added/removed/modified/interface-changed/formatting-only/moved, API-surface and package-public changes, dependency changes, and decomposition into review units with import links between them. Returns a change set handle. This describes the change; it does not judge it.',
+    description: "Use when: at the start of reviewing a diff (default: merge-base with the default branch \u2026 working tree; or give base/head). Answers: what changed, and where should I look first? Returns: a change set handle (c1), changed files and symbols classified (added/removed/modified/interface-changed/formatting-only/moved), API-surface and dependency changes, review units with import links, and behaviourSignals: renamed/removed/retyped fields with references left in unchanged files, async behaviour changes (removed awaits, return-await in try, forEach), and semantic-server status for Python/Rust. Uncertainty: it describes the change and never judges it; signals are places to look, not defects. Next: list_changes, get_context per unit, change_impact, investigate with the concern a signal names.",
     inputSchema: object({ base: str('Base revision (branch, tag or commit). Default: origin/HEAD, main or master.', 300), head: str('Head revision, or omit for the working tree.', 300), useMergeBase: bool('Compare against merge-base(base, head) (default true), like a pull request.') })
   },
   {
     name: 'list_changes',
-    description: 'Page through a change set: changed symbols (default) or changed files, optionally filtered by review unit, status, or API surface.',
+    description: "Use when: the change set is larger than analyze_change's summary and you want to page through it. Answers: which symbols or files changed in this unit / with this status? Inputs: view (symbols/files), unit, status, apiSurfaceOnly, includeTests, paging. Returns: changed symbols ordered by attention signals, or changed files with hunks. Uncertainty: the order is a heuristic of attention, not risk. Next: get_context or change_impact on the ids.",
     inputSchema: object({ view: { type: 'string', enum: ['symbols', 'files'], description: 'What to list (default symbols).' }, unit: str('Review unit id (u1…).', 20), status: { type: 'string', enum: CHANGE_STATUSES, description: 'Only symbols with this change status.' }, apiSurfaceOnly: bool('Only symbols whose exported/public contract changed.'), includeTests: bool('Include test files/symbols (default true).'), ...page(200, 50), ...changeSetArg })
   },
   {
     name: 'change_impact',
-    description: 'Bounded impact of changed symbols on unchanged code: direct and transitive callers (with the weakest resolution along each chain), implementations and supertype contracts, importers, reaching tests, entry points, and references that remain to removed symbols. Give a unit, symbol ids, or nothing for every non-test changed symbol.',
+    description: "Use when: a changed symbol may affect code the diff did not touch. Answers: which unchanged callers, implementations, importers, tests and entry points reach the changed symbols, and do references to removed symbols remain? Inputs: unit, symbolIds, or nothing (every non-test changed symbol), paging. Returns: bounded impact with the weakest resolution along each chain. Uncertainty: unresolved and dynamic calls are not followed; heuristic edges are labelled. Next: read_source on unchanged callers; investigate.",
     inputSchema: object({ unit: str('Review unit id.', 20), symbolIds: ids('Changed or existing symbol ids.'), maxDepth: int('Caller depth (1-6, default 3).', 1, 6), limit: int('Maximum impacted symbols listed (default 60).', 1, 200), ...changeSetArg })
   },
   {
     name: 'get_context',
-    description: 'A bounded context packet for symbols, a review unit, or a file range, at a chosen depth: symbol (source + diff), direct (+ call sites, callees, type contracts), impact (+ tests and transitive impact), investigation (+ source-to-effect candidates and effect sites), architecture (+ module structure). Items that do not fit the budget are listed in `omitted` with the call that expands them; `unknowns` lists what the analysis could not establish.',
+    description: "Use when: you want a bounded packet to read instead of many small calls. Answers: what do I need to read to understand these symbols / this unit / this range? Inputs: symbolIds, unit, or path+startLine+endLine; depth (symbol, direct, impact, investigation, architecture); budgetChars. Returns: source and diff, call sites, callees, contracts, tests and impact depending on depth; items that did not fit are listed in `omitted` with the call that expands them; `unknowns` lists what could not be established. Uncertainty: the packet is a selection, not the whole program. Next: the calls named in `omitted`; read_source.",
     inputSchema: object({ symbolIds: ids('Symbol ids.'), unit: str('Review unit id.', 20), path: str('Repository-relative path for a file-range target.'), startLine: int('Range start.', 1, 10_000_000), endLine: int('Range end.', 1, 10_000_000), depth: { type: 'string', enum: DEPTHS, description: 'Context depth (default direct).' }, budgetChars: int('Approximate response budget in characters (2000-150000, default 24000).', 2000, 150000), includeArchitecture: bool('Add module structure.'), ...changeSetArg })
   },
   {
     name: 'investigate',
-    description: `Gather evidence for one review question about symbols or a unit: ${CONCERNS.join(', ')}. Returns labelled evidence, open questions and what could not be determined. Never a verdict. Each item has a kind: observation (syntax at the cited lines), relation (compiler/binding-derived), pattern (name match, a guess) or risk (inferred, never observed; see its assumes and wouldRefute).`,
+    description: "Use when: you have a specific review question about changed symbols or a unit; pick the concern that fits the kind of change (renamed/removed field \u2192 field-consumers; await/async edits \u2192 async-behaviour; exported signature \u2192 api-compatibility; Python/Rust resolution \u2192 semantic-resolution; retries/writes \u2192 idempotency, side-effects, concurrency; error paths \u2192 error-handling; values crossing functions \u2192 data-flow; tests \u2192 test-coverage). Inputs: concern, symbolIds or unit, limit. Returns: labelled evidence: observation (syntax at the cited lines), relation (compiler/binding/server derived), pattern (name match, a guess), risk (inferred, with assumes and wouldRefute), plus open questions and unknowns. Uncertainty: never a verdict; an empty result does not mean the concern is absent. Next: read_source on cited lines; record_hypothesis.",
     inputSchema: object({ concern: { type: 'string', enum: CONCERNS, description: 'Question to investigate.' }, symbolIds: ids('Symbol ids.', 20), unit: str('Review unit id (its changed symbols are used).', 20), limit: int('Maximum evidence items (default 40).', 1, 120), ...changeSetArg }, ['concern'])
   },
   {
     name: 'record_hypothesis',
-    description: `Record or update a review hypothesis with a status (${FINDING_STATUSES.join(', ')}) and the evidence behind it, kept separate by class. Use it to track what you suspect, what static evidence supports it, and what you reproduced or disproved by running code. CausalLoom stores what you report; it does not execute anything or judge the hypothesis.`,
+    description: "Use when: you suspect, confirm or rule out something and want it tracked across the review (and restarts on the identical change set). Answers: nothing by itself; it stores your reasoning. Inputs: id (to update), title, status (candidate, supported-by-static-evidence, reproduced, disproven, inconclusive), concern, evidence items each with its class and a ref. Returns: the stored hypothesis. Uncertainty: CausalLoom does not execute or judge anything; rejecting (disproven) a hypothesis is always allowed and gates nothing. Next: review_coverage.",
     inputSchema: object({
       id: str('Existing hypothesis id (h1…) to update.', 20), title: str('Short statement of the suspected problem.', 300), file: str('Repository-relative path.'), line: int('Line.', 1, 10_000_000),
       status: { type: 'string', enum: FINDING_STATUSES, description: 'Current status.' }, concern: str('Optional concern (e.g. idempotency).', 40),
@@ -84,7 +84,7 @@ export const INTEL_TOOLS = [
   },
   {
     name: 'review_coverage',
-    description: 'What has and has not been examined in a change set during this session: review units and changed symbols expanded via get_context/investigate/symbol_relations, unexplored ones ordered by attention signals (API/interface changes, impact size), recorded hypotheses by status, and sources of uncertainty (unresolved calls in changed code, files not analyzed). A map for the reviewer, not a pass/fail check.',
+    description: "Use when: near the end, to see what you have not looked at. Answers: which review units and changed symbols were expanded, which remain (ordered by attention signals), recorded hypotheses by status, and sources of uncertainty (unresolved calls in changed code, files not analyzed). Inputs: paging, changeSetId. Returns: a map of examined and unexamined items. Uncertainty: examined means a tool returned context for it, not that it was reviewed well. It is not a pass/fail check. Next: get_context or investigate on what remains, or report the remaining uncertainty.",
     inputSchema: object({ ...page(200, 40), ...changeSetArg })
   }
 ];
