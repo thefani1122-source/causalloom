@@ -58,7 +58,7 @@ export class Engine {
   }
 
   /** Stop language servers started by the semantic service. */
-  async close() { await this.semantic.close(); }
+  async close() { await this.pruning; await this.semantic.close(); }
 
   /**
    * Opt-in semantic second opinion (Pyright / rust-analyzer) for Python/Rust symbols.
@@ -87,6 +87,9 @@ export class Engine {
       const previous = this.index;
       const index = await CodeIndex.build(snapshot, { previous, cache: this.cache, signal });
       this.index = index;
+      // Retention: once per engine, in the background, remove cache entries unused for 30 days and
+      // temporary files of interrupted writes. A failure here changes nothing for the review.
+      if (!this.pruning) this.pruning = this.cache.prune().catch(() => ({ removed: 0 }));
       this.publicFiles = packagePublicFiles(index);
       this.#restoreSnapshot(snapshot.id);
       if (previous && previous.snapshot.id !== snapshot.id) {

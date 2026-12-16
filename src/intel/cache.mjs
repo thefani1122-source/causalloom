@@ -68,9 +68,9 @@ export class FactsCache {
     const target = this.#entryPath(key);
     const temp = `${target}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
     try {
-      await mkdir(path.dirname(target), { recursive: true });
+      await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
       const body = gzipSync(JSON.stringify({ format: CACHE_FORMAT, key, facts }), { level: zlibConstants.Z_BEST_SPEED });
-      await writeFile(temp, body, { flag: 'wx' });
+      await writeFile(temp, body, { flag: 'wx', mode: 0o600 });
       await rename(temp, target);
       this.stats.writes++;
     } catch {
@@ -79,8 +79,11 @@ export class FactsCache {
     }
   }
 
-  /** Remove leftovers of interrupted writes and entries older than `maxAgeMs`. */
-  async prune({ maxAgeMs = 30 * 24 * 3600 * 1000 } = {}) {
+  /**
+   * Remove leftovers of interrupted writes (temporary files older than `maxTempAgeMs`, so another
+   * process's write in progress is left alone) and entries not rewritten for `maxAgeMs`.
+   */
+  async prune({ maxAgeMs = 30 * 24 * 3600 * 1000, maxTempAgeMs = 3600 * 1000 } = {}) {
     if (!this.enabled) return { removed: 0 };
     let removed = 0;
     const factsDir = path.join(this.dir, 'facts');
@@ -93,7 +96,7 @@ export class FactsCache {
         const full = path.join(shardDir, name);
         const info = await stat(full).catch(() => null);
         if (!info) continue;
-        if (name.endsWith('.tmp') || now - info.mtimeMs > maxAgeMs) { await rm(full, { force: true }); removed++; }
+        if ((name.endsWith('.tmp') && now - info.mtimeMs > maxTempAgeMs) || now - info.mtimeMs > maxAgeMs) { await rm(full, { force: true }); removed++; }
       }
     }
     return { removed };

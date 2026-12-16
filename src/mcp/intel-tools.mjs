@@ -7,7 +7,7 @@
  * hypotheses `h1`) instead of inlining it. Nothing here decides whether a
  * change is acceptable: outputs are inputs to the reviewing model.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { WORKTREE } from '../change/git-revisions.mjs';
 import { buildContextPacket, DEPTHS, numberedLines } from '../context/packets.mjs';
 import { CONCERNS, investigate } from '../investigate/concerns.mjs';
@@ -455,7 +455,7 @@ export class IntelTools {
     if (['disproven', 'inconclusive'].includes(args.status) && !merged.length) throw new Error(`status "${args.status}" needs at least one evidence item saying why.`);
     if (!existing && !args.title) throw new Error('title is required for a new hypothesis.');
     const now = new Date().toISOString();
-    const record = existing ?? { id: `h${++this.engine.hypothesisCounter}`, created: now, history: [] };
+    const record = existing ?? { id: `h${++this.engine.hypothesisCounter}`, uid: randomBytes(8).toString('hex'), created: now, history: [] };
     if (existing) record.history.push({ status: existing.status, at: existing.updated });
     Object.assign(record, {
       title: args.title ?? existing?.title, file: args.file ?? existing?.file ?? null, line: args.line ?? existing?.line ?? null,
