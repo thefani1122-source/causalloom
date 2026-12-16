@@ -1,5 +1,35 @@
 # Engineering status and next research directions
 
+## Added after v0.5 (2026-12-16; package version unchanged)
+
+See [verification-2026-12-16.md](./verification-2026-12-16.md).
+
+- **Property and field references (TypeScript).** Reads and writes of properties are resolved through the compiler to their declaration. `analyze_change` reports fields that were renamed, removed, changed in type or made optional, together with the unchanged files that still use the old name. Concern `field-consumers`.
+- **Async semantics of a change (TypeScript/JavaScript).** For each `await` and async function, the analysis compares head with base. It reports:
+  - an `await` removed so the promise floats;
+  - `return await` removed inside `try`, so a rejection escapes the `catch`;
+  - an `await` that left a `try`;
+  - an `await` replaced by a `.then` chain;
+  - an awaited loop that became an async `forEach` or `map` callback (sequential → concurrent);
+  - a function that became async or stopped being async, with how its callers consume the result.
+
+  Each item is classified as `behavioural-change`, `possible-change` or `likely-equivalent`, with assumptions and unknowns. Concern `async-behaviour`.
+- **Opt-in Pyright and rust-analyzer second opinion**, scoped to the change, with provenance, conflicts shown rather than settled, a bounded number of queries, a cache, and a read-only guarantee for `Cargo.lock`. See `semantic-integration-plan.md`.
+- **Tool descriptions and workflow.**
+  - All 17 MCP tool descriptions say when to use the tool, what it answers and returns, what it leaves uncertain, and what to call next.
+  - The Claude and Codex review protocols are rewritten as an 11-step workflow.
+  - The tools stay optional.
+- **Operations.**
+  - Review state is merged on save under a lock, so concurrent writers do not lose hypotheses. State from another snapshot is moved aside, not merged.
+  - Directories are 0700 and files 0600.
+  - Old temporary and stale files are pruned.
+  - Tests check concurrent indexing, cancelled refreshes, and that a full review leaves the repository unchanged.
+- **LLM evaluation.** The evaluation now has a third case set of six cases with executable witnesses, and two new conditions:
+  - `Ax`: baseline plus execution;
+  - `Bp`: tools plus the written review protocol.
+
+  It also records a per-call tool trace with a heuristic measure of whether each output was used. Results are in `eval/llm-review/results/2026-12-16/`.
+
 ## Implemented in v0.5 (code-intelligence engine)
 
 See [architecture.md](./architecture.md) and the measurements in [verification-2026-12-15.md](./verification-2026-12-15.md).
@@ -25,8 +55,11 @@ See [architecture.md](./architecture.md) and the measurements in [verification-2
 ## Not done in v0.5 (next steps)
 
 - Harder review cases. On the current 11 cases one Claude Code model found every seeded defect in every condition, so they cannot show whether CausalLoom helps. Unprompted, the model never called CausalLoom (0 of 66 runs). Next: cases taken from real regressions in larger repositories, a model or agent that uses the tools, and human adjudication of the recorded false positives.
-- Semantic resolution for Python and Rust through Pyright and rust-analyzer as optional external processes, following `semantic-integration-plan.md` (change-scoped, labelled `static-derived` with provenance, conflicts shown).
-- Track property reads, so renamed or removed fields reach unchanged consumers (the renamed-field case is invisible to the tools today).
+- ~~Semantic resolution for Python and Rust through Pyright and rust-analyzer~~: implemented 2026-12-16 as an opt-in second opinion. Not done: measuring `references` against callers across a corpus, and hover types.
+- ~~Track property reads~~: implemented 2026-12-16 for TypeScript/JavaScript. Python attribute and Rust field access are still syntactic only.
+- Property tracking costs about 25% cold-index time and 40–50% peak memory on nest. The cost is checker work, not stored data (see verification-2026-12-16.md). Fix: resolve property accesses lazily, only for the fields a change touches.
+- Tool adoption. On 2026-12-16 the model called CausalLoom once in 68 runs where the tools were optional (B, Bp), even with the written protocol in the prompt. When a call was required (Bt), the output pointed at nothing outside the diff. Improving the tools' content is the next step, not making them mandatory. Better descriptions alone did not change adoption: the descriptions were rewritten before these runs.
+- Two defects in the third case set are not surfaced by any tool output: a contract option that an unchanged backend ignores, and a raw SQL string that still names a renamed column. Seeing them would need cross-implementation contract checks and string-embedded SQL analysis. Neither exists.
 - Go and Java adapters.
 - Make source-to-effect analysis incremental, so whole-repository data flow is feasible on large repositories. Today it runs scoped to a bounded neighbourhood.
 - Larger and more realistic review-evaluation cases taken from real regressions.

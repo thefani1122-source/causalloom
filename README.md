@@ -19,6 +19,7 @@ It provides intelligence, not decisions. It has no approval, no gate, no pass/fa
 
 - **TypeScript/JavaScript** use the TypeScript compiler, so symbols, calls, references and the type hierarchy are semantic.
 - **Python and Rust** use Tree-sitter. They are syntactic: cross-file binding is heuristic, and type-dependent calls stay unresolved.
+- **Optional second opinion for Python and Rust.** With `CAUSALLOOM_SEMANTIC=python,rust`, Pyright and rust-analyzer are asked about the changed code only. Their answers appear next to CausalLoom's own, labelled `static-derived` with provenance, and a disagreement is shown as a conflict, not settled. They are not merged into the index. rust-analyzer runs with build scripts and proc macros off. See [docs/semantic-integration-plan.md](./docs/semantic-integration-plan.md).
 
 The adapter contract reports what each language can and cannot establish.
 
@@ -35,13 +36,15 @@ The adapter contract reports what each language can and cannot establish.
 
 **Context packets.** Five depths (symbol, direct, impact, investigation, architecture), each within a character budget, listing what was omitted and what is unknown.
 
-**Investigations.** Seven concerns: test coverage, API compatibility, error handling, side effects, idempotency, concurrency and data flow. Each returns evidence, open questions and what was not determined, never a verdict.
+**Field and async changes (TypeScript/JavaScript).** Property reads and writes are resolved to their declaration. A renamed or removed field is reported with the unchanged files that still use the old name. Changes to `await`, async functions and promise handling are compared between base and head, and each is classified as a behavioural, possible or likely-equivalent change.
+
+**Investigations.** Ten concerns: test coverage, API compatibility, field consumers, async behaviour, semantic resolution, error handling, side effects, idempotency, concurrency and data flow. Each returns evidence, open questions and what was not determined, never a verdict.
 
 **Reviewer bookkeeping.** Hypotheses take one of five statuses: candidate, supported-by-static-evidence, reproduced, disproven or inconclusive. The `reproduced` status requires runtime evidence the reviewer reports. Review coverage shows what has not been examined yet.
 
 **Interfaces.**
 
-- **MCP**: 11 tools, bounded and paginated, using handles. See [integrations/README.md](./integrations/README.md).
+- **MCP**: 11 engine tools (plus the 6 earlier review tools), bounded and paginated, using handles. The tools are optional. Each description says when to use the tool, what it returns, what it leaves uncertain and what to call next. See [integrations/README.md](./integrations/README.md).
 - **CLI**: the same tool layer, as `causalloom overview|index|symbols|change|impact|context|investigate|tool`.
 
 ```bash
@@ -55,7 +58,7 @@ node ./src/cli.mjs mcp ./repo                               # stdio MCP server
 **Documentation.**
 
 - [docs/architecture.md](./docs/architecture.md): design, trade-offs and limits.
-- [docs/verification-2026-12-15.md](./docs/verification-2026-12-15.md): tests and benchmarks actually executed, with numbers.
+- [docs/verification-2026-12-15.md](./docs/verification-2026-12-15.md) and [docs/verification-2026-12-16.md](./docs/verification-2026-12-16.md): tests, benchmarks and evaluations actually executed, with numbers.
 - [docs/roadmap.md](./docs/roadmap.md): what is not done.
 
 ## Source-to-effect engine (v0.4)
@@ -261,7 +264,9 @@ A passing test suite is not a proof that untested paths are correct. A zero-find
 - Symlink entries are not recursively followed by the fallback walker.
 - The engine parses code but does not execute the target repository. Run user code only through the agent's own isolated test/sandbox workflow.
 - Review never writes to the target worktree.
-- Semantic analysis is TypeScript/JavaScript only. Python and Rust are analyzed syntactically, and their cross-file relations are labelled heuristic. Source-to-effect (taint) analysis is TypeScript/JavaScript only. Other languages are listed but not analyzed.
+- Semantic analysis is TypeScript/JavaScript only. Python and Rust are analyzed syntactically, and their cross-file relations are labelled heuristic. The optional Pyright and rust-analyzer pass adds a second, labelled answer for changed code and does not change that.
+- The optional semantic servers are started read-only. rust-analyzer older than 2025-09-14 is refused, because 1.89 lets `cargo metadata` write `Cargo.lock`. Whatever the version, a lockfile change made during a run is reported and the server is stopped.
+- Review state and caches are written outside the repository, with directories 0700 and files 0600. Concurrent writers are merged under a lock. Source-to-effect (taint) analysis is TypeScript/JavaScript only. Other languages are listed but not analyzed.
 
 ## Development
 
