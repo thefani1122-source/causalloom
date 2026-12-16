@@ -209,6 +209,9 @@ export class CodeIndex {
     this.supertypes = new Map();
     this.subtypes = new Map();
     this.children = new Map();
+    this.propertyDecls = new Map();
+    this.propertyRefsByName = new Map();
+    this.propertyRefsByTarget = new Map();
     const push = (map, key, value) => { if (!map.has(key)) map.set(key, []); map.get(key).push(value); };
     for (const [filePath, facts] of this.facts) {
       const entry = this.snapshot.entries.get(filePath);
@@ -237,6 +240,12 @@ export class CodeIndex {
         push(this.supertypes, edge.from, edge);
         if (edge.to) push(this.subtypes, edge.to, edge);
       }
+      for (const decl of facts.propertyDecls ?? []) push(this.propertyDecls, decl.key, { file: filePath, ...decl });
+      (facts.propertyRefs ?? []).forEach((ref, idx) => {
+        const handle = { file: filePath, idx };
+        if (ref.name) push(this.propertyRefsByName, ref.name, handle);
+        for (const target of ref.targets ?? []) push(this.propertyRefsByTarget, target, handle);
+      });
     }
     this.importerFiles = new Map([...this.importers].map(([file, list]) => [file, [...new Set(list.map(item => item.file))]]));
     this.#buildDispatch();
@@ -286,6 +295,22 @@ export class CodeIndex {
   // ---------------------------------------------------------------- queries
 
   call(ref) { return this.facts.get(ref.file)?.calls[ref.idx]; }
+
+  /** A property reference with its file, from a handle in propertyRefsByName / propertyRefsByTarget. */
+  propertyRef(handle) {
+    const ref = this.facts.get(handle.file)?.propertyRefs?.[handle.idx];
+    return ref ? { file: handle.file, ...ref } : null;
+  }
+
+  /**
+   * Property references by field key (checker-resolved) or by name. By name, each
+   * reference keeps its own resolution, so a reference resolved to another
+   * declaration is never presented as a reference to this one.
+   */
+  propertyReferences({ key = null, name = null, limit = 100 } = {}) {
+    const handles = key ? (this.propertyRefsByTarget.get(key) ?? []) : (this.propertyRefsByName.get(name) ?? []);
+    return { total: handles.length, items: handles.slice(0, limit).map(handle => this.propertyRef(handle)).filter(Boolean), truncated: handles.length > limit };
+  }
 
   symbol(id) { return this.symbols.get(id) ?? null; }
 
@@ -495,6 +520,7 @@ export class CodeIndex {
     for (const symbol of this.symbols.values()) byKind[symbol.kind] = (byKind[symbol.kind] ?? 0) + 1;
     const calls = { total: 0, byResolution: {}, byLanguage: {} };
     const imports = { total: 0, byResolution: {} };
+    const propertyRefs = { total: 0, byResolution: {}, languages: ['typescript', 'javascript'] };
     for (const facts of this.facts.values()) {
       for (const call of facts.calls) {
         calls.total++;
@@ -506,10 +532,15 @@ export class CodeIndex {
         imports.total++;
         imports.byResolution[item.resolution] = (imports.byResolution[item.resolution] ?? 0) + 1;
       }
+      for (const ref of facts.propertyRefs ?? []) {
+        propertyRefs.total++;
+        const bucket = ref.basis ? `unresolved:${ref.basis}` : ref.resolution;
+        propertyRefs.byResolution[bucket] = (propertyRefs.byResolution[bucket] ?? 0) + 1;
+      }
     }
     return {
       schema: INDEX_SCHEMA, snapshot: this.snapshot.id,
-      files: this.facts.size, symbols: this.symbols.size, byKind, calls, imports,
+      files: this.facts.size, symbols: this.symbols.size, byKind, calls, imports, propertyRefs,
       typeHierarchyEdges: [...this.supertypes.values()].reduce((sum, list) => sum + list.length, 0),
       dispatchCandidates: { implementations: this.implementations.size, overrides: this.overrides.size },
       unsupportedFiles: this.unsupportedFiles.length,

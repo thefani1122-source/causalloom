@@ -312,6 +312,7 @@ export class IntelTools {
       files: unit.files.slice(0, 15), ...(unit.files.length > 15 ? { moreFiles: unit.files.length - 15 } : {}),
       topSymbols: unit.symbols.map(id => symbolsById.get(id)).filter(Boolean).sort((a, b) => attention(b) - attention(a)).slice(0, 6).map(symbol => `${symbol.status} ${symbol.kind} ${symbol.qualifiedName}`)
     }));
+    const signals = await this.#behaviourSignals(changeSet);
     const order = [...units].sort((a, b) => (a.category === 'source' ? 0 : a.category === 'test' ? 2 : 1) - (b.category === 'source' ? 0 : b.category === 'test' ? 2 : 1) || (b.stats.interfaceChanges + b.stats.apiSurface) - (a.stats.interfaceChanges + a.stats.apiSurface) || b.stats.symbolsChanged - a.stats.symbolsChanged).map(unit => unit.id);
     return {
       schema: 'causalloom.change.v1', changeSetId: changeSet.id, snapshot: index.snapshot.id,
@@ -319,10 +320,43 @@ export class IntelTools {
       dependencies: changeSet.dependencies.slice(0, 40), ...(changeSet.dependencies.length > 40 ? { moreDependencies: changeSet.dependencies.length - 40 } : {}),
       units: units.slice(0, 80), ...(units.length > 80 ? { moreUnits: units.length - 80 } : {}),
       suggestedOrder: { units: order.slice(0, 80), basis: 'source before config before tests; interface/API changes first; then size. A reading order, not a priority judgement.' },
+      behaviourSignals: signals,
       notes: changeSet.notes, method: changeSet.method,
       reviewState: describeRestore(changeSet.reviewState),
-      next: 'list_changes for symbols/files, get_context {unit} or {symbolIds} to read a unit, change_impact for unchanged code affected.'
+      next: 'list_changes for symbols/files, get_context {unit} or {symbolIds} to read a unit, change_impact for unchanged code affected, investigate {concern:"field-consumers"|"async-behaviour"} to expand behaviourSignals.'
     };
+  }
+
+  /** Short pointers to field and async behaviour changes; investigate expands them. */
+  async #behaviourSignals(changeSet) {
+    const result = {};
+    try {
+      const fields = await this.engine.fieldChanges(changeSet);
+      result.fields = {
+        total: fields.fields.length,
+        items: fields.fields.slice(0, 12).map(field => ({
+          change: field.change, field: `${field.owner}.${field.oldName}`, ...(field.newName && field.newName !== field.oldName ? { newName: field.newName } : {}),
+          file: field.declaration.head?.file ?? field.declaration.base.file, line: field.declaration.head?.line ?? field.declaration.base.line,
+          referencesInUnchangedFiles: field.headReferences.inUnchangedFiles,
+          strongestMatch: field.headReferences.items.some(ref => ref.baseResolution) ? 'resolved-on-base' : field.headReferences.items.some(ref => ref.match.kind === 'type-lacks-property') ? 'type-lacks-property' : field.headReferences.items.some(ref => ref.match.kind === 'checker-declaration') ? 'checker-declaration' : field.headReferences.total ? 'name-only' : 'none',
+          ...(field.implementations?.some(impl => impl.declaresOldName) ? { implementationsStillDeclaringOldName: field.implementations.filter(impl => impl.declaresOldName).length } : {})
+        })),
+        ...(fields.fields.length > 12 ? { notListed: fields.fields.length - 12 } : {}),
+        expand: 'investigate {concern: "field-consumers", unit}'
+      };
+    } catch (error) { result.fields = { error: `field analysis failed: ${error.message}` }; }
+    try {
+      const asyncChanges = this.engine.asyncChanges(changeSet);
+      const notable = asyncChanges.results.filter(item => item.classification !== 'likely-equivalent');
+      result.async = {
+        counts: asyncChanges.counts,
+        items: notable.slice(0, 12).map(item => ({ kind: item.kind, classification: item.classification, symbol: item.symbol.qualifiedName, symbolId: item.symbol.id, file: item.symbol.file, line: item.head?.line, callers: item.callers.total })),
+        ...(notable.length > 12 ? { notListed: notable.length - 12 } : {}),
+        expand: 'investigate {concern: "async-behaviour", symbolIds}'
+      };
+    } catch (error) { result.async = { error: `async analysis failed: ${error.message}` }; }
+    result.meaning = 'Changes in behaviour or shape that the diff alone does not show; places to look, not defects.';
+    return result;
   }
 
   async tool_list_changes(args) {

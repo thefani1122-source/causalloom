@@ -253,7 +253,9 @@ test('engine tools surface located evidence at each seeded defect (tool-only sig
   // The Python case is only located through its call site: there is no None/type analysis for Python.
   assert.deepEqual(byId['greet-none-dereference'].by, ['symbol_relations:callers']);
   // Cases written after the detectors, recorded as measured (no detector was changed for them).
-  assert.equal(byId['analytics-reads-old-field'].surfaced, false, 'property reads are not tracked: the renamed field is invisible to the tools');
   assert.ok(byId['loader-fallback-lost'].atPrimaryLocation && byId['loader-fallback-lost'].claims.includes('calls parseConfig'));
-  assert.ok(!byId['invoice-catch-bypassed'].claims.some(claim => /await/.test(claim)), 'no tool item names the dropped await');
+  // Field and async analysis were added later, with knowledge of these two cases (see the docs: not independent evidence).
+  assert.ok(byId['analytics-reads-old-field'].by.includes('investigate:field-consumers'));
+  assert.ok(byId['analytics-reads-old-field'].claims.some(claim => /Unchanged file still references \.userId/.test(claim)));
+  assert.ok(byId['invoice-catch-bypassed'].claims.some(claim => /return-await-removed-in-try/.test(claim)));
 });

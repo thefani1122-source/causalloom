@@ -14,6 +14,8 @@ import { analyzeFiles } from './analyzer.mjs';
 import { analyzeChange, packagePublicFiles } from './change/changeset.mjs';
 import { snapshotAtRevision, WORKTREE } from './change/git-revisions.mjs';
 import { computeImpact } from './change/impact.mjs';
+import { analyzeFieldChanges } from './change/fields.mjs';
+import { analyzeAsyncChanges } from './change/async-diff.mjs';
 import { FactsCache } from './intel/cache.mjs';
 import { CodeIndex } from './intel/code-index.mjs';
 import { loadAdapters } from './languages/registry.mjs';
@@ -112,6 +114,26 @@ export class Engine {
       this.evictedChangeSets.add(oldest.id);
     }
     return { changeSet, index };
+  }
+
+  /**
+   * Field (property) changes of a change set with base and head references.
+   * Computed once per change set; the base side runs a bounded checker pass.
+   */
+  async fieldChanges(changeSet) {
+    if (!changeSet.fieldAnalysis) {
+      const { byLanguage } = await this.adapterMap();
+      const promise = analyzeFieldChanges({ changeSet, index: changeSet.index, adapters: byLanguage });
+      Object.defineProperty(changeSet, 'fieldAnalysis', { value: promise, enumerable: false, configurable: true });
+      promise.catch(() => { delete changeSet.fieldAnalysis; });
+    }
+    return changeSet.fieldAnalysis;
+  }
+
+  /** Async behaviour changes of a change set's modified TS/JS functions (computed once). */
+  asyncChanges(changeSet) {
+    if (!changeSet.asyncAnalysis) Object.defineProperty(changeSet, 'asyncAnalysis', { value: analyzeAsyncChanges({ changeSet, index: changeSet.index }), enumerable: false });
+    return changeSet.asyncAnalysis;
   }
 
   /** Most recent change set (for tools that accept a unit id without base/head). */

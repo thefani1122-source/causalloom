@@ -19,8 +19,9 @@ import {
   normalizeSignature, symbolId, textHash
 } from './contract.mjs';
 import { TsModuleResolver } from './ts-resolution.mjs';
+import { extractPropertyDecls, propertyRefCollector } from './ts-properties.mjs';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 const isFunctionInitializer = node => !!node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
 const hasModifier = (node, kind) => !!ts.canHaveModifiers?.(node) && (ts.getModifiers(node) ?? []).some(modifier => modifier.kind === kind);
@@ -379,7 +380,7 @@ function calleeDisplay(expression, sourceFile) {
  * Extract call sites and type-hierarchy edges for one file and resolve them
  * with the checker. `ownerOf(node)` returns the innermost symbol id enclosing a node.
  */
-function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode, moduleId, externalLocals, isProjectFile }) {
+function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode, moduleId, externalLocals, isProjectFile, propertyCollector = null }) {
   const calls = [];
   const heritage = [];
   const ownerStack = [moduleId];
@@ -418,6 +419,7 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
     const ownedId = symbolByNode.get(node)?.id ?? (node !== sourceFile ? nodeMap.get(node) : undefined);
     const pushed = ownedId && ownedId !== ownerStack.at(-1) && !ts.isSourceFile(node);
     if (pushed) ownerStack.push(ownedId);
+    propertyCollector?.visit(node, ownerStack.at(-1));
 
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const expression = node.expression;
@@ -543,6 +545,7 @@ export const typescriptAdapter = {
     const facts = emptyFacts(filePath, language, null, this);
     facts.symbols = symbols;
     facts.imports = extractImports(sourceFile);
+    facts.propertyDecls = extractPropertyDecls(sourceFile, filePath);
     return facts;
   },
 
@@ -574,11 +577,14 @@ export const typescriptAdapter = {
       const facts = emptyFacts(filePath, entry.language, hashes.get(filePath) ?? null, this);
       facts.symbols = entry.symbols;
       facts.imports = annotateImports(extractImports(entry.sourceFile), filePath, resolver);
+      const propertyCollector = propertyRefCollector(entry.sourceFile, { checker, pathOf: project.pathOf, isProjectFile: project.isProjectFile });
       const relations = extractRelations(entry.sourceFile, filePath, {
         checker, nodeMap, symbolByNode: entry.symbolByNode,
         moduleId: moduleSymbolId(entry.language, filePath), externalLocals: externalImportLocals(facts.imports),
-        isProjectFile: project.isProjectFile
+        isProjectFile: project.isProjectFile, propertyCollector
       });
+      facts.propertyDecls = extractPropertyDecls(entry.sourceFile, filePath);
+      facts.propertyRefs = propertyCollector.refs;
       facts.calls = relations.calls;
       facts.heritage = relations.heritage;
       facts.diagnostics = (entry.sourceFile.parseDiagnostics ?? []).slice(0, 20).map(diagnostic => ({

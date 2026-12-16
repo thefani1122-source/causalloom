@@ -19,7 +19,7 @@ import { EVIDENCE, RESOLUTION } from '../languages/contract.mjs';
 import { numberedLines } from '../context/packets.mjs';
 import { scriptKindFor } from '../parser.mjs';
 
-export const CONCERNS = ['test-coverage', 'api-compatibility', 'error-handling', 'side-effects', 'idempotency', 'concurrency', 'data-flow'];
+export const CONCERNS = ['test-coverage', 'api-compatibility', 'field-consumers', 'async-behaviour', 'error-handling', 'side-effects', 'idempotency', 'concurrency', 'data-flow'];
 
 // String-level effect recognizers for call sites (heuristic by construction).
 const EFFECT_PATTERNS = [
@@ -274,6 +274,64 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
     }
     openQuestions.push('Are there consumers outside this repository (published package, HTTP clients, other services) that this analysis cannot see?', 'Did default values, return shape, thrown errors or async-ness change in a way existing callers depend on?');
     notDetermined.push('Type-level compatibility of argument and return types (argument counts are checked; types are not).', 'Consumers outside the snapshot.');
+  }
+
+  if (concern === 'field-consumers') {
+    if (!changeSet) notDetermined.push('Field changes need a change set: call analyze_change first.');
+    else {
+      const files = new Set([...symbols, ...removed].map(symbol => symbol.file));
+      const analysis = await env.engine.fieldChanges(changeSet);
+      let relevant = analysis.fields.filter(field => files.has(field.declaration.base.file) || files.has(field.declaration.head?.file));
+      if (!relevant.length && analysis.fields.length) {
+        add({ claim: `No field changed in the targets' files; listing the change set's ${analysis.fields.length} field change(s) instead, since the targets may consume them`, evidence: EVIDENCE.OBSERVED });
+        relevant = analysis.fields;
+      }
+      for (const field of relevant) {
+        const declared = field.declaration;
+        add({ kind: EVIDENCE_KIND.OBSERVATION, claim: field.change === 'renamed' ? `Field ${field.owner}.${field.oldName} is renamed to ${field.newName}` : field.change === 'removed' ? `Field ${field.owner}.${field.oldName} is removed` : `Field ${field.owner}.${field.oldName}: ${field.change}`,
+          evidence: EVIDENCE.OBSERVED, file: declared.head?.file ?? declared.base.file, line: declared.head?.line ?? declared.base.line, base: declared.base, head: declared.head, declarationKind: field.declarationKind,
+          ...(field.renameEvidence ? { renameEvidence: field.renameEvidence } : {}), referencesChangedInThisDiff: field.referencesChangedInThisDiff });
+        if (field.baseReferences) add({ kind: EVIDENCE_KIND.RELATION, claim: `On base, the checker resolved ${field.baseReferences.resolvedToField} reference(s) to ${field.owner}.${field.oldName}; ${field.baseReferences.nameOnly} more matched by name only`, evidence: EVIDENCE.STATIC, sample: field.baseReferences.sample, scope: field.baseReferences.scope });
+        for (const ref of field.headReferences.items) {
+          const strong = ref.baseResolution || ref.match.kind === 'type-lacks-property';
+          add({ kind: ref.match.kind === 'name-only' ? EVIDENCE_KIND.PATTERN : EVIDENCE_KIND.RELATION,
+            claim: `${ref.fileStatus === 'unchanged' ? 'Unchanged' : 'Changed'} file still references .${field.oldName}${ref.baseResolution ? ' (resolved to this field on base)' : ''}: ${ref.match.note ?? ref.match.kind}`,
+            evidence: ref.match.evidence, file: ref.file, line: ref.line, access: ref.access, from: ref.from, match: ref.match.kind, code: ref.code, ...(strong ? {} : { caution: 'name-only: may refer to another object with a field of this name' }) });
+        }
+        if (field.headReferences.notListed) notDetermined.push(`${field.headReferences.notListed} more reference(s) to .${field.oldName} are not listed.`);
+        for (const other of field.sameNameOtherDeclarations?.items ?? []) add({ kind: EVIDENCE_KIND.RELATION, claim: `.${field.oldName} here resolves to a different declaration; not a consumer of ${field.owner}.${field.oldName}`, evidence: EVIDENCE.STATIC, file: other.file, line: other.line, resolvesTo: other.resolvesTo });
+        for (const impl of field.implementations ?? []) add({ kind: EVIDENCE_KIND.RELATION, claim: `${impl.symbol} ${impl.relation} ${field.owner}${impl.declaresOldName ? ` and still declares ${field.oldName}` : ''}${impl.declaresNewName === null ? ` and does not declare ${field.newName}` : ''}`, evidence: EVIDENCE.STATIC, file: impl.file, line: impl.declaresOldName?.line ?? impl.line, fileStatus: impl.fileStatus });
+        const unchangedRefs = field.headReferences.items.filter(ref => ref.fileStatus === 'unchanged');
+        if ((field.change === 'renamed' || field.change === 'removed') && unchangedRefs.length) {
+          add({ kind: EVIDENCE_KIND.RISK, claim: `${unchangedRefs.length} reference(s) in unchanged files may still expect ${field.owner}.${field.oldName}; if they read it from the changed shape, they now see undefined (or fail to compile)`, evidence: unchangedRefs.some(ref => ref.baseResolution || ref.match.kind === 'type-lacks-property') ? EVIDENCE.STATIC : EVIDENCE.HEURISTIC,
+            file: unchangedRefs[0].file, line: unchangedRefs[0].line, basedOn: ['the remaining references listed above'],
+            assumes: ['The referenced object comes from the changed declaration (established by the checker only where match is type-lacks-property or baseResolution is present).'],
+            wouldRefute: ['The receiver is a different type that still has this field.', 'A compatibility alias (getter, mapping) for the old name.'] });
+        }
+        notDetermined.push(...field.unknowns);
+      }
+      if (!relevant.length) add({ claim: 'No field added, removed, renamed or retyped in this change set', evidence: EVIDENCE.OBSERVED });
+      notDetermined.push(...analysis.notes, 'Consumers outside the snapshot (other services, serialized payloads, databases) that use the field name.');
+      openQuestions.push('Is the old field name part of a serialized format (JSON, database column, event payload) read by code outside this repository?', 'Should the old name be kept as a deprecated alias during a migration?');
+    }
+  }
+
+  if (concern === 'async-behaviour') {
+    if (!changeSet) notDetermined.push('Async behaviour changes need a change set: call analyze_change first.');
+    else {
+      const ids = new Set(symbols.map(symbol => symbol.id));
+      const analysis = env.engine.asyncChanges(changeSet);
+      const relevant = analysis.results.filter(item => ids.has(item.symbol.id));
+      for (const item of relevant) {
+        add({ kind: EVIDENCE_KIND.OBSERVATION, claim: `${item.symbol.qualifiedName}: ${item.kind} (${item.classification})`, evidence: EVIDENCE.OBSERVED, file: item.symbol.file, line: item.head?.line,
+          oldBehaviour: item.oldBehaviour, newBehaviour: item.newBehaviour, base: item.base, head: item.head, ...(item.nestedFunctionLine ? { nestedFunctionLine: item.nestedFunctionLine } : {}),
+          callers: { total: item.callers.total, unchanged: item.callers.unchanged, items: item.callers.items }, tests: item.tests });
+        if (item.classification !== 'likely-equivalent') add({ kind: EVIDENCE_KIND.RISK, claim: `Callers of ${item.symbol.qualifiedName} may observe different behaviour: ${item.newBehaviour}`, evidence: EVIDENCE.HEURISTIC, file: item.symbol.file, line: item.head?.line, basedOn: [`the ${item.kind} observation`], assumes: item.assumptions, wouldRefute: ['The change is intended and callers already handle the new behaviour.', ...item.unknowns.map(text => `Answer to: ${text}`)] });
+      }
+      if (!relevant.length) add({ claim: `No async behaviour change found in the targets (${analysis.results.length} elsewhere in the change set)`, evidence: EVIDENCE.OBSERVED });
+      notDetermined.push(...analysis.notes);
+      openQuestions.push('Is each behaviour change intended (an intentional Promise return can be correct)?', 'Do the callers listed handle rejections and Promise-valued results the way the new code produces them?');
+    }
   }
 
   if (concern === 'error-handling') {
