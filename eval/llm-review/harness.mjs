@@ -192,8 +192,13 @@ const FILE_RE = /([\w.-]+(?:\/[\w.-]+)*\.(?:m?js|ts|tsx|py|rs|sql|json))/g;
  * first to mention (the agent went to read what the tool pointed at). This is a heuristic
  * read of the transcript: it misses use that leaves no trace (the result changed the agent's
  * mind), and (b) can count a file the agent would have opened anyway.
+ *
+ * `usedBeyondDiff` is the stricter reading: the same two tests, counting only files the change
+ * did not touch (`changedFiles`). Changed files are named by `git diff` too, so following one
+ * or citing a line in one says nothing about whether the CausalLoom result mattered.
  */
-export function toolTrace(stdout, findings = []) {
+export function toolTrace(stdout, findings = [], { changedFiles = [] } = {}) {
+  const changed = new Set(changedFiles);
   const calls = [];
   const byId = new Map();
   for (const line of stdout.split('\n')) {
@@ -226,6 +231,9 @@ export function toolTrace(stdout, findings = []) {
       const followed = [...new Set(firstMentions)].filter(file => calls.slice(position + 1).some(later => later.input.includes(file)));
       call.used = cited || followed.length > 0;
       call.usedBecause = [...(cited ? ['a finding is at a location it named'] : []), ...(followed.length ? [`later calls opened ${followed.slice(0, 5).join(', ')}, first named here`] : [])];
+      const citedUnchanged = (findings ?? []).some(finding => !changed.has(finding.file) && locations.some(location => location.file === finding.file && Math.abs(location.line - Number(finding.line)) <= 3));
+      const followedUnchanged = followed.filter(file => !changed.has(file));
+      call.usedBeyondDiff = citedUnchanged || followedUnchanged.length > 0;
     }
     delete call.result;
   }
@@ -274,6 +282,12 @@ function spawnShell(command, cwd, timeoutMs) {
 const sumTokens = usage => usage ? (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) : null;
 const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 
+/** Files whose head content differs from base (added, modified or deleted by the case's change). */
+export function changedFilesOf(testCase) {
+  const files = new Set([...Object.keys(testCase.base ?? {}), ...Object.keys(testCase.head ?? {})]);
+  return [...files].filter(file => file in (testCase.head ?? {}) && (testCase.head[file] !== (testCase.base ?? {})[file])).sort();
+}
+
 /** Per-condition, per-case and negative-case summaries of a set of runs. */
 export function summarizeRuns(runs, conditions, cases) {
   const block = selected => {
@@ -297,6 +311,7 @@ export function summarizeRuns(runs, conditions, cases) {
       causalloomCalls: selected.reduce((sum, run) => sum + (run.toolTrace ?? []).filter(call => call.causalloom).length, 0),
       causalloomCallsUsed: selected.reduce((sum, run) => sum + (run.toolTrace ?? []).filter(call => call.causalloom && call.used).length, 0),
       runsWithUsefulAdoption: selected.filter(run => (run.toolTrace ?? []).some(call => call.causalloom && call.used)).length,
+      causalloomCallsUsedBeyondDiff: selected.reduce((sum, run) => sum + (run.toolTrace ?? []).filter(call => call.causalloom && call.usedBeyondDiff).length, 0),
       defectFileRetrieval: (items => items.length ? Number((items.filter(item => item.touched).length / items.length).toFixed(3)) : null)(selected.flatMap(run => run.defectFilesTouched ?? []))
     };
   };
@@ -355,7 +370,7 @@ export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], ca
         findingsReported: findings?.length ?? null, parseFailure: findings === null, repositoryModified: edits.length > 0, repositoryChanges: changes.slice(0, 50),
         usage: extractUsage(child.stdout), agent: agentReport(child.stdout), outsideAccess: outsideAccess(child.stdout, root), score, findings
       };
-      run.toolTrace = toolTrace(child.stdout, findings ?? []);
+      run.toolTrace = toolTrace(child.stdout, findings ?? [], { changedFiles: changedFilesOf(testCase) });
       // Retrieval: did any tool call (input or a CausalLoom result) touch the file of each defect?
       run.defectFilesTouched = defects.map(defect => ({ defect: defect.id, file: defect.file, touched: run.toolTrace.some(call => call.input.includes(defect.file)) }));
       log(`${testCase.id} ${condition}#${attempt}: ${score ? `strict ${score.tp} TP / ${score.fp} FP / ${score.fn} FN, ${score.pendingAdjudication} to adjudicate` : 'no parseable findings'} in ${wallMs} ms${run.agent?.costUsd != null ? `, $${run.agent.costUsd.toFixed(3)}` : ''}`);

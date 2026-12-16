@@ -303,6 +303,13 @@ test('the tool trace records every call and whether a CausalLoom result was used
   assert.equal(trace[1].used, false, 'an overview that named nothing later used');
   assert.equal(trace[2].causalloom, false);
   assert.equal(trace[2].used, undefined);
+  assert.equal(trace[0].usedBeyondDiff, true, 'src/analytics.js is unchanged in this example');
+  // The same transcript where src/analytics.js is part of the diff: git diff names it too, so it does not count.
+  const inDiff = toolTrace(lines, [{ file: 'src/analytics.js', line: 3 }], { changedFiles: ['src/analytics.js'] });
+  assert.equal(inDiff[0].used, true);
+  assert.equal(inDiff[0].usedBeyondDiff, false);
+  const { changedFilesOf } = await import('../eval/llm-review/harness.mjs');
+  assert.deepEqual(changedFilesOf({ base: { 'a.js': '1', 'b.js': '2' }, head: { 'b.js': '3', 'c.js': '4', 'a.js': '1' } }), ['b.js', 'c.js']);
   // Bp carries the documented protocol; Ax allows execution without naming CausalLoom.
   const testCase = { testCommand: 'node --test' };
   assert.match(promptFor(testCase, 'Bp'), /11\. Report, including what stays unresolved/);
