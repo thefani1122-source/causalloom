@@ -14,3 +14,25 @@ jobs:
       - run: npm test
       - run: npm run eval
       - run: node src/cli.mjs map .
+  # Optional and informational (continue-on-error): installs pinned language servers and runs the
+  # semantic-service tests against them. A missing server fails this job instead of skipping, so a
+  # green result here means the real-server tests ran. It never gates anything.
+  semantic-servers:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --ignore-scripts
+      - run: npm install --global pyright@1.1.414
+      - run: rustup toolchain install 1.89.0 --profile minimal --component rust-analyzer --component rust-src
+      - run: rustup default 1.89.0
+      - run: pyright --version && rust-analyzer --version && cargo --version
+      - run: node --test test/semantic-service.test.mjs
+        env:
+          CAUSALLOOM_REQUIRE_SEMANTIC_SERVERS: '1'

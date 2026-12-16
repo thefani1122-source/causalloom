@@ -215,6 +215,7 @@ export class IntelTools {
       files: { listed: snapshot.entries.size, read: Object.keys(snapshot.contents).length, byLanguage, byRole, omitted: { files: snapshot.omitted.files, tooLarge: snapshot.omitted.tooLarge.slice(0, 20), symlinks: snapshot.omitted.symlinks.slice(0, 20), beyondFileLimit: snapshot.omitted.beyondFileLimit } },
       packages: snapshot.packages.slice(0, 60).map(item => ({ name: item.name, dir: item.dir, manifest: item.manifest })),
       adapters: report,
+      semanticServers: { ...this.engine.semantic.status(), expand: 'investigate {concern: "semantic-resolution"} on Python/Rust units (only when the server is enabled)' },
       index: index.summary(),
       evidenceClasses: {
         [EVIDENCE.OBSERVED]: 'the syntax exists at the cited span',
@@ -355,6 +356,15 @@ export class IntelTools {
         expand: 'investigate {concern: "async-behaviour", symbolIds}'
       };
     } catch (error) { result.async = { error: `async analysis failed: ${error.message}` }; }
+    const semanticLanguages = [...new Set(changeSet.symbols.map(symbol => symbol.language).filter(language => language === 'python' || language === 'rust'))];
+    if (semanticLanguages.length) {
+      const status = this.engine.semantic.status().servers;
+      result.semantic = {
+        languages: Object.fromEntries(semanticLanguages.map(language => [language, status[language]?.state ?? 'unknown'])),
+        meaning: 'Call resolution for these languages is syntactic. A type checker can be asked for definitions and references of changed symbols; its answers are shown beside ours, never merged.',
+        expand: 'investigate {concern: "semantic-resolution", unit} (needs CAUSALLOOM_SEMANTIC and the server installed; otherwise it reports why not)'
+      };
+    }
     result.meaning = 'Changes in behaviour or shape that the diff alone does not show; places to look, not defects.';
     return result;
   }

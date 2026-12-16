@@ -135,6 +135,10 @@ import { spawnSync } from 'node:child_process';
 const installed = (command, args = ['--version']) => spawnSync(command, args, { encoding: 'utf8', timeout: 20000 }).status === 0;
 const hasPyright = installed('pyright');
 const hasRustAnalyzer = installed('rust-analyzer') && installed('cargo');
+// The optional semantic-servers CI job sets this, so a missing server fails there instead of skipping.
+if (process.env.CAUSALLOOM_REQUIRE_SEMANTIC_SERVERS === '1' && !(hasPyright && hasRustAnalyzer)) {
+  test('semantic servers are required in this job', () => { assert.fail(`pyright installed: ${hasPyright}; rust-analyzer and cargo installed: ${hasRustAnalyzer}`); });
+}
 
 async function changedRepo(baseFiles, headFiles) {
   const root = await mkdtemp(path.join(tmpdir(), 'causalloom-semantic-real-'));
