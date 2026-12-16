@@ -104,7 +104,7 @@ export class LspClient {
       processId: process.pid, rootUri, rootPath, workspaceFolders: this.workspaceFolders, initializationOptions,
       capabilities: {
         workspace: { configuration: true, workspaceFolders: true },
-        textDocument: { definition: { linkSupport: false }, synchronization: { didSave: false } },
+        textDocument: { definition: { linkSupport: false }, references: {}, synchronization: { didSave: false }, publishDiagnostics: { relatedInformation: false } },
         window: { workDoneProgress: true },
         ...capabilities
       }
@@ -127,6 +127,12 @@ export class LspClient {
       const range = item.targetSelectionRange ?? item.range;
       return { file: uri?.startsWith('file:') ? fileURLToPath(uri) : uri, line: range.start.line, character: range.start.character };
     });
+  }
+
+  /** Reference locations of the symbol at (line, character), 0-based. */
+  async references(filePath, line, character, { includeDeclaration = false, ...options } = {}) {
+    const result = await this.request('textDocument/references', { textDocument: { uri: pathToFileURL(filePath).href }, position: { line, character }, context: { includeDeclaration } }, options);
+    return (result ?? []).map(item => ({ file: item.uri?.startsWith('file:') ? fileURLToPath(item.uri) : item.uri, line: item.range.start.line, character: item.range.start.character }));
   }
 
   async close() {

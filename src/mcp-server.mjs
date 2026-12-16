@@ -579,7 +579,8 @@ export async function startMcpServer(rootPath = '.') {
       process.stderr.write(`CausalLoom MCP error: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
     });
   });
-  input.on('close', () => { queue.finally(() => process.exit(0)); });
+  // Language servers started by the opt-in semantic service are stopped before exit.
+  input.on('close', () => { queue.finally(() => intel.engine.close().catch(() => {})).finally(() => process.exit(0)); });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

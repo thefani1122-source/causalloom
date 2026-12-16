@@ -19,7 +19,7 @@ import { EVIDENCE, RESOLUTION } from '../languages/contract.mjs';
 import { numberedLines } from '../context/packets.mjs';
 import { scriptKindFor } from '../parser.mjs';
 
-export const CONCERNS = ['test-coverage', 'api-compatibility', 'field-consumers', 'async-behaviour', 'error-handling', 'side-effects', 'idempotency', 'concurrency', 'data-flow'];
+export const CONCERNS = ['test-coverage', 'api-compatibility', 'field-consumers', 'async-behaviour', 'semantic-resolution', 'error-handling', 'side-effects', 'idempotency', 'concurrency', 'data-flow'];
 
 // String-level effect recognizers for call sites (heuristic by construction).
 const EFFECT_PATTERNS = [
@@ -332,6 +332,38 @@ export async function investigate(env, concern, symbolIds, { limit = 40 } = {}) 
       notDetermined.push(...analysis.notes);
       openQuestions.push('Is each behaviour change intended (an intentional Promise return can be correct)?', 'Do the callers listed handle rejections and Promise-valued results the way the new code produces them?');
     }
+  }
+
+  if (concern === 'semantic-resolution') {
+    const targetIds = [...symbols].filter(symbol => ['python', 'rust'].includes(symbol.language)).map(symbol => symbol.id);
+    if (!targetIds.length) notDetermined.push('semantic-resolution applies to Python and Rust symbols; TypeScript/JavaScript relationships already come from the TypeScript checker.');
+    else {
+      const report = await env.engine.semanticEvidence({ changeSet, symbolIds: targetIds });
+      for (const result of report.results) {
+        if (result.unavailable) {
+          add({ claim: `No ${result.language} language server answers: ${result.unavailable}`, evidence: EVIDENCE.OBSERVED, status: report.status.servers[result.language] });
+          notDetermined.push(...result.unknowns);
+          continue;
+        }
+        add({ kind: EVIDENCE_KIND.OBSERVATION, claim: `${result.provenance.server}: ${result.limits.queries} quer(ies) sent, cache ${result.cache.status}; outcomes ${Object.entries(result.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`, evidence: EVIDENCE.OBSERVED, provenance: result.provenance, environment: result.environment, ...(result.cache.note ? { cache: result.cache } : {}) });
+        for (const item of result.calls.filter(call => ['conflict', 'gain', 'ours-only', 'server-external'].includes(call.outcome)).slice(0, 25)) {
+          add({ kind: EVIDENCE_KIND.RELATION, claim: item.outcome === 'conflict' ? `Conflict at ${item.call}: ${item.note}` : item.outcome === 'gain' ? `${item.server} resolves ${item.call} to ${item.serverAnswer.qualifiedName}; CausalLoom: ${item.ours.resolution}` : item.outcome === 'ours-only' ? `${item.server} returned no definition for ${item.call}; CausalLoom: ${item.ours.qualifiedName} (${item.ours.method})` : `${item.server} resolves ${item.call} outside the snapshot (${item.serverAnswer.location.file})`,
+            evidence: item.outcome === 'ours-only' ? item.ours.evidence : EVIDENCE.STATIC, file: item.file, line: item.line, outcome: item.outcome, ours: item.ours, server: item.serverAnswer ?? null, request: item.request });
+        }
+        const agreed = result.calls.filter(call => call.outcome === 'agree').length;
+        if (agreed) add({ kind: EVIDENCE_KIND.RELATION, claim: `${agreed} call edge(s) where ${result.provenance.server} names the same target as CausalLoom`, evidence: EVIDENCE.STATIC });
+        for (const ref of result.references) {
+          if (ref.error || ref.outcome) { notDetermined.push(`References to ${ref.target.qualifiedName}: ${ref.error ?? ref.outcome}`); continue; }
+          add({ kind: EVIDENCE_KIND.RELATION, claim: `${ref.server} lists ${ref.total} reference(s) to ${ref.target.qualifiedName}: ${ref.confirmed} also found by CausalLoom, ${ref.serverOnly.length} only by the server, ${ref.oursOnly.length} CausalLoom call edge(s) not in the server's list`, evidence: EVIDENCE.STATIC, file: ref.target.file, line: ref.target.line, serverOnly: ref.serverOnly.slice(0, 10), oursOnly: ref.oursOnly.slice(0, 10), note: ref.note });
+        }
+        for (const diagnostic of result.diagnostics.filter(item => item.onChangedLine).slice(0, 15)) add({ kind: EVIDENCE_KIND.RELATION, claim: `${diagnostic.source} ${diagnostic.severity}${diagnostic.code ? ` [${diagnostic.code}]` : ''} on a changed line: ${diagnostic.message}`, evidence: EVIDENCE.STATIC, file: diagnostic.file, line: diagnostic.line });
+        const offChanged = result.diagnostics.filter(item => !item.onChangedLine).length;
+        if (offChanged) notDetermined.push(`${offChanged} diagnostic(s) on unchanged lines of the opened files are not listed.`);
+        if (result.environment?.issues?.length) notDetermined.push(...result.environment.issues);
+        notDetermined.push(...result.unknowns);
+      }
+    }
+    openQuestions.push('Where the server and CausalLoom disagree, which target does the code actually reach at runtime?');
   }
 
   if (concern === 'error-handling') {

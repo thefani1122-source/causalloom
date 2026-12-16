@@ -22,6 +22,7 @@ import { loadAdapters } from './languages/registry.mjs';
 import { describeSnapshot, takeSnapshot } from './snapshot.mjs';
 import { readProjectConfig } from './workspace.mjs';
 import { ReviewStateStore } from './review-state.mjs';
+import { SemanticService } from './semantic/lsp-service.mjs';
 
 const MAX_CHANGE_SETS = 8;
 
@@ -32,8 +33,9 @@ export class Engine {
    *   cacheDir=false keeps everything in memory. maxRevisionIndexes bounds how many committed
    *   revisions stay indexed in memory (each costs about as much as the working-tree index; on a
    *   2,400-file TypeScript repository that is over 1 GB). Default 2: the base and head of one PR.
+   *   semantic: options for the opt-in Pyright / rust-analyzer service (default: CAUSALLOOM_SEMANTIC).
    */
-  constructor(root, { cacheDir, maxRevisionIndexes = 2 } = {}) {
+  constructor(root, { cacheDir, maxRevisionIndexes = 2, semantic = {} } = {}) {
     this.root = root;
     this.cache = new FactsCache({ root: cacheDir, repository: root });
     this.reviewState = new ReviewStateStore({ dir: this.cache.reviewStateDir, repository: root });
@@ -52,6 +54,23 @@ export class Engine {
     this.evictedChangeSets = new Set();
     this.hypotheses = new Map();
     this.hypothesisCounter = 0;
+    this.semantic = new SemanticService({ root, cacheDir: this.cache.dir, ...semantic });
+  }
+
+  /** Stop language servers started by the semantic service. */
+  async close() { await this.semantic.close(); }
+
+  /**
+   * Opt-in semantic second opinion (Pyright / rust-analyzer) for Python/Rust symbols.
+   * Never changes the index; answers are returned next to CausalLoom's own.
+   */
+  async semanticEvidence({ changeSet = null, symbolIds, signal = null, maxQueries } = {}) {
+    const index = changeSet?.index ?? await this.refresh();
+    const changedLines = new Map();
+    for (const [file, info] of changeSet?.hunksByFile ?? []) {
+      changedLines.set(file, (info.hunks ?? []).map(hunk => (hunk.newCount === 0 ? [Math.max(1, hunk.newStart), Math.max(1, hunk.newStart)] : [hunk.newStart, hunk.newStart + hunk.newCount - 1])));
+    }
+    return this.semantic.analyze({ index, symbolIds, changedLines, signal, ...(maxQueries ? { maxQueries } : {}) });
   }
 
   async adapterMap() {
