@@ -77,6 +77,32 @@ test('every seeded defect is real at runtime, and the case test suites still pas
   }
 });
 
+test('third case set: each witness shows the defect on the change and not on the base; negative cases are equivalent', async () => {
+  const { THIRD_CASES } = await import('../eval/llm-review/cases-third.mjs');
+  const scratch = await mkdtemp(path.join(os.tmpdir(), 'llm-cases-3-'));
+  const runWitness = (cwd, witness) => witness.python
+    ? spawnSync('python3', ['-c', witness.python], { cwd, encoding: 'utf8' })
+    : spawnSync(process.execPath, ['--input-type=module', '-e', witness.script], { cwd, encoding: 'utf8' });
+  try {
+    for (const testCase of THIRD_CASES) {
+      const { root, defects } = await materializeCase(testCase, scratch);
+      assert.equal(defects.length, testCase.defects.length);
+      const [command, ...args] = testCase.testCommand.split(' ');
+      const tests = spawnSync(command === 'node' ? process.execPath : command, args, { cwd: root, encoding: 'utf8' });
+      assert.equal(tests.status, 0, `${testCase.id}: its own tests pass on the change\n${tests.stdout}${tests.stderr}`);
+      const head = runWitness(root, testCase.witness);
+      assert.equal(head.stdout.trim(), testCase.witness.expect, `${testCase.id}: ${testCase.witness.meaning}\n${head.stderr}`);
+      execFileSync('git', ['checkout', '-q', 'main'], { cwd: root });
+      const base = runWitness(root, testCase.witness);
+      if (testCase.witness.baseComparable === false) assert.equal(testCase.defects.length > 0, true);
+      else if (testCase.defects.length) assert.notEqual(base.stdout.trim(), testCase.witness.expect, `${testCase.id}: the base does not show the defect`);
+      else assert.equal(base.stdout.trim(), testCase.witness.expect, `${testCase.id}: the negative change is behaviour-preserving`);
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+});
+
 const mech = [{ name: 'what', any: ['currency'] }, { name: 'effect', any: ['throw', 'error'] }];
 
 test('scoring needs location and mechanism, one-to-one', () => {
@@ -258,4 +284,29 @@ test('engine tools surface located evidence at each seeded defect (tool-only sig
   assert.ok(byId['analytics-reads-old-field'].by.includes('investigate:field-consumers'));
   assert.ok(byId['analytics-reads-old-field'].claims.some(claim => /Unchanged file still references \.userId/.test(claim)));
   assert.ok(byId['invoice-catch-bypassed'].claims.some(claim => /return-await-removed-in-try/.test(claim)));
+});
+
+test('the tool trace records every call and whether a CausalLoom result was used', async () => {
+  const { toolTrace, promptFor, reviewProtocol } = await import('../eval/llm-review/harness.mjs');
+  const lines = [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__causalloom__analyze_change', input: { base: 'main' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: '{"items":[{"file":"src/analytics.js","line":3,"referencesInUnchangedFiles":2}]}' }] }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't2', name: 'mcp__causalloom__repository_overview', input: {} }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: '{"files":12}' }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't3', name: 'Read', input: { file_path: '/repo/src/analytics.js' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't3', content: 'export function countByUser() {}' }] } }
+  ].map(event => JSON.stringify(event)).join('\n');
+  const trace = toolTrace(lines, [{ file: 'src/analytics.js', line: 3 }]);
+  assert.equal(trace.length, 3);
+  assert.equal(trace[0].used, true);
+  assert.equal(trace[0].usedBecause.length, 2, 'cited in a finding, and the file it first named was opened later');
+  assert.equal(trace[1].used, false, 'an overview that named nothing later used');
+  assert.equal(trace[2].causalloom, false);
+  assert.equal(trace[2].used, undefined);
+  // Bp carries the documented protocol; Ax allows execution without naming CausalLoom.
+  const testCase = { testCommand: 'node --test' };
+  assert.match(promptFor(testCase, 'Bp'), /11\. Report, including what stays unresolved/);
+  assert.match(reviewProtocol(), /^1\. Overview/);
+  assert.doesNotMatch(promptFor(testCase, 'Ax'), /CausalLoom/);
+  assert.match(promptFor(testCase, 'Ax'), /run the tests/);
 });

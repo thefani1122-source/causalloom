@@ -5,6 +5,13 @@
  *   A  the agent with its normal tools (read files, search, git)
  *   B  A + the CausalLoom MCP server
  *   C  B + permission to run the case's tests and small scripts (runtime evidence)
+ *   Ax A + the same permission to execute (no CausalLoom): separates execution from CausalLoom
+ *   Bp B + the documented review protocol (integrations/claude/commands/causalloom-pr-review.md)
+ *   Bt ablation: B with one sentence requiring analyze_change (kept for comparison with earlier runs)
+ *
+ * B measures unprompted adoption; Bp measures assisted use. They are reported separately.
+ * Every run records its full tool trace (toolTrace): each call, its result size, and for
+ * CausalLoom calls whether the output was used (see toolTrace for the heuristic).
  *
  * The harness is model- and vendor-neutral: it runs an agent command template
  * you supply once per case, condition and repetition, then scores the findings
@@ -26,6 +33,7 @@
  *   node eval/llm-review/harness.mjs --agent-cmd '<template>' [--conditions A,B,C] [--cases id,...] [--repeat 3] [--out dir] [--timeout 900]
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -87,7 +95,18 @@ export function promptFor(testCase, condition, { findingsVia = 'file' } = {}) {
   // Ablation, reported separately: B with tool use required. Its prompt differs from B's by this sentence only.
   if (condition === 'Bt') lines.push('A CausalLoom MCP server is connected. Its tools give change analysis, impact on unchanged code, context packets and evidence-labelled relations; use them as evidence, not as verdicts. Do not execute code. Call analyze_change before concluding, and use the other CausalLoom tools where they help.');
   if (condition === 'C') lines.push(`A CausalLoom MCP server is connected (use its tools as evidence, not verdicts). You may also run the tests (\`${testCase.testCommand}\`) and small scripts to reproduce suspected defects. Do not modify repository files; write scratch scripts outside the repository.`);
+  // Baseline plus execution: separates what running code adds from what CausalLoom adds.
+  if (condition === 'Ax') lines.push(`Use your normal tools to read and search the code. You may also run the tests (\`${testCase.testCommand}\`) and small scripts to reproduce suspected defects. Do not modify repository files; write scratch scripts outside the repository.`);
+  // Assisted with the documented protocol (integrations/claude/commands/causalloom-pr-review.md). Reported apart from
+  // B, which measures unprompted adoption.
+  if (condition === 'Bp') lines.push(`A CausalLoom MCP server is connected. Its tools give change analysis, impact on unchanged code, context packets and evidence-labelled relations; use them as evidence, not as verdicts. Do not execute code. Follow this review protocol where it helps:\n${reviewProtocol()}`);
   return lines.join('\n');
+}
+
+/** The numbered steps of the documented review protocol, without the slash-command frontmatter. */
+export function reviewProtocol() {
+  const text = readFileSync(new URL('../../integrations/claude/commands/causalloom-pr-review.md', import.meta.url), 'utf8');
+  return text.slice(text.indexOf('\n1. ')).trim().replace(/\*\*/g, '');
 }
 
 /** Token usage reported by the agent on stdout, if any (JSON or JSON lines). */
@@ -162,6 +181,57 @@ export function toolCalls(stdout) {
   return calls;
 }
 
+const LOCATION_RE = /"(?:file|path)"\s*:\s*"([^"]+)"[^{}]{0,300}?"(?:line|startLine)"\s*:\s*(\d+)|([\w./-]+\.(?:m?js|ts|tsx|py|rs|sql|json)):(\d+)/g;
+const FILE_RE = /([\w.-]+(?:\/[\w.-]+)*\.(?:m?js|ts|tsx|py|rs|sql|json))/g;
+
+/**
+ * Every tool call with its result, in order, and whether a CausalLoom result was used.
+ *
+ * A CausalLoom result counts as used when (a) a reported finding lies within 3 lines of a
+ * location the result named, or (b) a later tool call names a file that this result was the
+ * first to mention (the agent went to read what the tool pointed at). This is a heuristic
+ * read of the transcript: it misses use that leaves no trace (the result changed the agent's
+ * mind), and (b) can count a file the agent would have opened anyway.
+ */
+export function toolTrace(stdout, findings = []) {
+  const calls = [];
+  const byId = new Map();
+  for (const line of stdout.split('\n')) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    for (const part of event?.message?.content ?? []) {
+      if (event.type === 'assistant' && part.type === 'tool_use') {
+        const call = { seq: calls.length + 1, id: part.id, name: part.name, input: JSON.stringify(part.input ?? {}).slice(0, 400), causalloom: part.name.startsWith('mcp__causalloom'), resultChars: null, isError: null };
+        calls.push(call);
+        byId.set(part.id, call);
+      } else if (event.type === 'user' && part.type === 'tool_result' && byId.has(part.tool_use_id)) {
+        const text = typeof part.content === 'string' ? part.content : (part.content ?? []).map(item => item.text ?? '').join('\n');
+        const call = byId.get(part.tool_use_id);
+        call.resultChars = text.length;
+        call.isError = Boolean(part.is_error);
+        call.result = text;
+      }
+    }
+  }
+  const seen = new Set();
+  const mentioned = text => [...String(text).matchAll(FILE_RE)].map(match => match[1].replace(/^\.\//, ''));
+  for (const [position, call] of calls.entries()) {
+    for (const file of mentioned(call.input)) seen.add(file);
+    const result = call.result ?? '';
+    const firstMentions = mentioned(result).filter(file => !seen.has(file));
+    for (const file of mentioned(result)) seen.add(file);
+    if (call.causalloom) {
+      const locations = [...result.matchAll(LOCATION_RE)].map(match => ({ file: (match[1] ?? match[3]).replace(/^\.\//, ''), line: Number(match[2] ?? match[4]) }));
+      const cited = (findings ?? []).some(finding => locations.some(location => location.file === finding.file && Math.abs(location.line - Number(finding.line)) <= 3));
+      const followed = [...new Set(firstMentions)].filter(file => calls.slice(position + 1).some(later => later.input.includes(file)));
+      call.used = cited || followed.length > 0;
+      call.usedBecause = [...(cited ? ['a finding is at a location it named'] : []), ...(followed.length ? [`later calls opened ${followed.slice(0, 5).join(', ')}, first named here`] : [])];
+    }
+    delete call.result;
+  }
+  return calls.map(({ id, ...rest }) => rest);
+}
+
 /**
  * Tool calls that reach outside the case repository: absolute paths other than the repository
  * and the system temp directory, parent-directory escapes, and references to the evaluation's
@@ -223,12 +293,23 @@ export function summarizeRuns(runs, conditions, cases) {
       runsModifyingRepository: selected.filter(run => run.repositoryModified).length,
       runsWithOutsideAccess: selected.filter(run => run.outsideAccess?.length).length,
       runsUsingCausalLoom: selected.filter(run => Object.keys(run.agent?.toolCalls ?? {}).some(name => name.startsWith('mcp__causalloom'))).length,
-      meanToolCalls: (value => value === null ? null : Number(value.toFixed(1)))(mean(selected.filter(run => run.agent?.toolCalls !== undefined).map(run => Object.values(run.agent.toolCalls ?? {}).reduce((a, b) => a + b, 0))))
+      meanToolCalls: (value => value === null ? null : Number(value.toFixed(1)))(mean(selected.filter(run => run.agent?.toolCalls !== undefined).map(run => Object.values(run.agent.toolCalls ?? {}).reduce((a, b) => a + b, 0)))),
+      causalloomCalls: selected.reduce((sum, run) => sum + (run.toolTrace ?? []).filter(call => call.causalloom).length, 0),
+      causalloomCallsUsed: selected.reduce((sum, run) => sum + (run.toolTrace ?? []).filter(call => call.causalloom && call.used).length, 0),
+      runsWithUsefulAdoption: selected.filter(run => (run.toolTrace ?? []).some(call => call.causalloom && call.used)).length,
+      defectFileRetrieval: (items => items.length ? Number((items.filter(item => item.touched).length / items.length).toFixed(3)) : null)(selected.flatMap(run => run.defectFilesTouched ?? []))
     };
   };
+  const recallFor = (selected, kind) => {
+    const relevant = selected.filter(run => run.score && (cases.find(item => item.id === run.case)?.kinds ?? []).includes(kind));
+    const defects = relevant.reduce((sum, run) => sum + run.score.tp + run.score.fn, 0);
+    return defects ? { runs: relevant.length, defects, found: relevant.reduce((sum, run) => sum + run.score.tp, 0), recall: Number((relevant.reduce((sum, run) => sum + run.score.tp, 0) / defects).toFixed(3)) } : null;
+  };
+  const kinds = [...new Set(cases.flatMap(item => item.kinds ?? []))].filter(kind => kind !== 'negative').sort();
   const negative = new Set(cases.filter(item => item.defects.length === 0).map(item => item.id));
   return {
     byCondition: Object.fromEntries(conditions.map(condition => [condition, block(runs.filter(run => run.condition === condition))])),
+    strictRecallByKind: Object.fromEntries(conditions.map(condition => [condition, Object.fromEntries(kinds.map(kind => [kind, recallFor(runs.filter(run => run.condition === condition), kind)]).filter(([, value]) => value))])),
     byCase: Object.fromEntries(cases.map(item => [item.id, Object.fromEntries(conditions.map(condition => {
       const selected = runs.filter(run => run.case === item.id && run.condition === condition);
       return [condition, { attempts: selected.map(run => run.score ? { tp: run.score.tp, fp: run.score.fp, fn: run.score.fn, pending: run.score.pendingAdjudication } : 'unparsed'), detected: item.defects.map(defect => ({ defect: defect.id, strictHits: selected.filter(run => run.score?.matched.includes(defect.id)).length, of: selected.length })) }];
@@ -256,7 +337,7 @@ export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], ca
       const prompt = `${promptFor(testCase, condition, { findingsVia })}${findingsVia === 'file' ? `\nFindings file: ${outputFile}` : ''}\n`;
       await writeFile(promptFile, prompt);
       // Each run gets its own CausalLoom cache, so no run sees state from another.
-      await writeFile(mcpConfig, JSON.stringify({ mcpServers: condition === 'A' ? {} : { causalloom: { command: process.execPath, args: [causalloomCli, 'mcp', root], env: { CAUSALLOOM_CACHE_DIR: path.join(scratch, 'cache') } } } }, null, 2));
+      await writeFile(mcpConfig, JSON.stringify({ mcpServers: ['A', 'Ax'].includes(condition) ? {} : { causalloom: { command: process.execPath, args: [causalloomCli, 'mcp', root], env: { CAUSALLOOM_CACHE_DIR: path.join(scratch, 'cache') } } } }, null, 2));
       const values = { repo: root, prompt_file: promptFile, prompt, output_file: outputFile, mcp_config: mcpConfig, causalloom_cli: causalloomCli, condition };
       const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
       // {name} is shell-quoted; {name:raw} is inserted as is (for values embedded in other quoting, e.g. TOML).
@@ -274,6 +355,9 @@ export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], ca
         findingsReported: findings?.length ?? null, parseFailure: findings === null, repositoryModified: edits.length > 0, repositoryChanges: changes.slice(0, 50),
         usage: extractUsage(child.stdout), agent: agentReport(child.stdout), outsideAccess: outsideAccess(child.stdout, root), score, findings
       };
+      run.toolTrace = toolTrace(child.stdout, findings ?? []);
+      // Retrieval: did any tool call (input or a CausalLoom result) touch the file of each defect?
+      run.defectFilesTouched = defects.map(defect => ({ defect: defect.id, file: defect.file, touched: run.toolTrace.some(call => call.input.includes(defect.file)) }));
       log(`${testCase.id} ${condition}#${attempt}: ${score ? `strict ${score.tp} TP / ${score.fp} FP / ${score.fn} FN, ${score.pendingAdjudication} to adjudicate` : 'no parseable findings'} in ${wallMs} ms${run.agent?.costUsd != null ? `, $${run.agent.costUsd.toFixed(3)}` : ''}`);
       await writeFile(path.join(out, `${testCase.id}.${condition}.${attempt}.json`), JSON.stringify({ ...run, prompt, stdout: child.stdout.length <= 4000000 ? child.stdout : child.stdout.slice(-4000000), stderrTail: child.stderr.slice(-4000) }, null, 2));
       return run;

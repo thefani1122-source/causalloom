@@ -13,6 +13,7 @@
  * condition-to-condition differences visible on known ground truth.
  */
 import { EXTENDED_CASES } from './cases-extended.mjs';
+import { THIRD_CASES } from './cases-third.mjs';
 
 const SEEDED_CASES = [
   {
@@ -124,4 +125,4 @@ const SEEDED_CASES = [
 // (retry shape) was added after seeing js-retry-without-idempotency. See cases-extended.mjs for the rest.
 for (const testCase of SEEDED_CASES) testCase.kinds ??= ['seeded', 'written-with-detectors'];
 
-export const REVIEW_CASES = [...SEEDED_CASES, ...EXTENDED_CASES];
+export const REVIEW_CASES = [...SEEDED_CASES, ...EXTENDED_CASES, ...THIRD_CASES];
