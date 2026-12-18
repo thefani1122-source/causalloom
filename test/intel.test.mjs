@@ -8,7 +8,7 @@ import { CodeIndex } from '../src/intel/code-index.mjs';
 import { FactsCache } from '../src/intel/cache.mjs';
 import { dependencyFingerprints } from '../src/intel/fingerprint.mjs';
 import { loadAdapters } from '../src/languages/registry.mjs';
-import { EVIDENCE, RESOLUTION } from '../src/languages/contract.mjs';
+import { EVIDENCE, RESOLUTION, SYMBOL_KINDS } from '../src/languages/contract.mjs';
 import { buildContextPacket, fitToBudget } from '../src/context/packets.mjs';
 import { investigate } from '../src/investigate/concerns.mjs';
 import { Engine } from '../src/engine.mjs';
@@ -390,4 +390,42 @@ test('impact of a changed interface or class includes its subtypes with the rela
   assert.deepEqual(memoryStore.reasons, ['implements-changed-type']);
   assert.ok(result.impacted.items.every(item => typeof item.file === 'string'), 'every impacted item is a real symbol');
   assert.equal(result.targets[0].implementations >= 1, true);
+});
+
+test('the index summary counts every symbol kind, including the ones named on Object.prototype', async () => {
+  // 'constructor' is a declared symbol kind, and it is also a name every plain
+  // object inherits. A tally built on {} reads Object itself back for that key,
+  // so `?? 0` never fires and the count turns into a string. Two constructors
+  // here, so a correct tally says 2 and a broken one says
+  // "function Object() { [native code] }11".
+  const index = await buildIndex({
+    'package.json': JSON.stringify({ name: 'kinds', version: '1.0.0' }),
+    'src/kinds.ts': [
+      'export class A { constructor(public x: number) {} }',
+      'export class B { constructor() {} }',
+      'export function f(): number { return 1; }',
+    ].join('\n') + '\n',
+  });
+  const { byKind } = index.summary();
+  const constructors = [...index.symbols.values()].filter(symbol => symbol.kind === 'constructor');
+  assert.equal(constructors.length, 2, 'the fixture really does declare two constructors');
+  assert.equal(byKind.constructor, constructors.length, 'the constructor kind is counted, not shadowed by Object');
+
+  // The property-by-property check above pins one kind. These two pin the
+  // shape, so a kind added to SYMBOL_KINDS later is covered without editing
+  // this case: no inherited name can be read through the tally, and nothing
+  // outside the declared vocabulary can appear in it.
+  for (const kind of SYMBOL_KINDS) {
+    const count = byKind[kind];
+    assert.ok(count === undefined || typeof count === 'number',
+      `byKind.${kind} is a count or absent, never an inherited value (got ${typeof count})`);
+  }
+  for (const key of Object.keys(byKind)) {
+    assert.ok(SYMBOL_KINDS.includes(key), `byKind key ${key} is a declared symbol kind`);
+  }
+
+  // Every count together must account for every symbol in the index, so a kind
+  // silently dropped (what `{}` does to a '__proto__' key) is caught too.
+  const total = Object.values(byKind).reduce((sum, count) => sum + count, 0);
+  assert.equal(total, index.symbols.size, 'the counts add up to the number of symbols indexed');
 });

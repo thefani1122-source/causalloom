@@ -516,7 +516,13 @@ export class CodeIndex {
 
   /** Index summary for tool output. */
   summary() {
-    const byKind = {};
+    // Null prototype, not {}: the keys are symbol kinds straight out of
+    // SYMBOL_KINDS, and that vocabulary contains 'constructor'. On a plain
+    // object byKind['constructor'] reads back Object itself rather than
+    // undefined, so `?? 0` never fires and the count becomes the string
+    // "function Object() { [native code] }111...". Object.create(null) has no
+    // inherited names at all, so every kind counts the same way.
+    const byKind = Object.create(null);
     for (const symbol of this.symbols.values()) byKind[symbol.kind] = (byKind[symbol.kind] ?? 0) + 1;
     const calls = { total: 0, byResolution: {}, byLanguage: {} };
     const imports = { total: 0, byResolution: {} };
