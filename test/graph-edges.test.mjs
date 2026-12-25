@@ -90,3 +90,110 @@ test('Rust: receivers are typed by parameters, fields, return types, wrappers an
   assert.equal(macroCall.line, 23, 'positions inside macros map to the file');
   assert.equal(macroCall.column, 41);
 });
+
+test('Python: names defined through themselves, decorators, tuples, containers and self types', async () => {
+  const index = await CodeIndex.build(snapshotFromFiles({
+    'lib/core.py': `from typing import TYPE_CHECKING, Callable, Protocol, TypeVar
+T = TypeVar("T")
+
+class Url:
+    def join(self, part) -> "Url": ...
+    def host(self) -> str: ...
+
+class Session:
+    def __enter__(self: T) -> T:
+        return self
+    def send(self): ...
+
+class Group:
+    def command(self) -> Callable[[Callable], "Group"]: ...
+
+def group() -> Callable[[Callable], Group] | Group: ...
+
+class Step:
+    def run(self): ...
+    def pair(self) -> tuple[int, Url | None]: ...
+
+class Pipeline:
+    steps: dict[str, Step]
+    def __init__(self, items: list[Step]):
+        self.items = list(reversed(items))
+    def go(self):
+        for item in self.items:
+            item.run()
+        self.steps["a"].run()
+        for name, step in self.steps.items():
+            step.run()
+
+if TYPE_CHECKING:
+    class Factory(Protocol):
+        def __call__(self) -> Session: ...
+else:
+    class Factory:
+        pass
+`,
+    'lib/use.py': `from collections import deque
+from lib.core import Url, Session, Step, Factory, group
+
+def rebind():
+    url = Url()
+    url = url.join("a")
+    url = url.join("b")
+    return url.host()
+
+def changes_type():
+    value = Url()
+    value = value.host()
+    value.join("x")
+
+def context():
+    with Session() as session:
+        session.send()
+
+def made(factory: Factory):
+    factory().send()
+
+def unpack(step: Step):
+    count, url = step.pair()
+    url.host()
+
+def queue(step: Step):
+    todo = deque([step])
+    todo.popleft().run()
+
+@group()
+def cli(): ...
+
+@cli.command()
+def sub(): ...
+`
+  }));
+  const callers = name => index.callers([...index.symbols.values()].find(symbol => symbol.qualifiedName === name).id, { includeUses: true }).items.map(item => index.symbols.get(item.from).qualifiedName).sort();
+  assert.deepEqual(callers('Url.host'), ['rebind', 'unpack'], 'a name whose type changes stays unknown');
+  assert.deepEqual([...new Set(callers('Url.join'))], ['rebind']);
+  assert.deepEqual(callers('Session.send'), ['context', 'made']);
+  assert.deepEqual(callers('Step.run'), ['Pipeline.go', 'Pipeline.go', 'Pipeline.go']);
+  assert.equal(callers('Group.command').length > 0, true, '@group() makes cli a Group');
+  const popped = index.facts.get('lib/use.py').calls.find(call => call.name === 'todo.popleft().run');
+  assert.equal(popped.resolution, 'unresolved', 'what a container hands back is unknown, not external');
+});
+
+test('a script .d.ts that adds to a package of the repository does not replace it', async () => {
+  const index = await CodeIndex.build(snapshotFromFiles({
+    'package.json': '{"workspaces":["packages/*"]}',
+    'packages/core/package.json': '{"name":"@x/core","main":"src/index.ts"}',
+    'packages/core/src/index.ts': 'export function make() {}\n',
+    'packages/core/types/extra.d.ts': "declare module '@x/core' {\n  export interface Extra {}\n}\n",
+    'packages/app/package.json': '{"name":"@x/app"}',
+    'packages/app/src/a.ts': "import { make } from '@x/core';\nexport function start() { make(); }\n"
+  }));
+  const call = index.facts.get('packages/app/src/a.ts').calls[0];
+  assert.equal(index.symbols.get(call.to)?.qualifiedName, 'make');
+});
+
+test('package names are read past array values', async () => {
+  const snapshot = snapshotFromFiles({ 'Cargo.toml': '[package]\nauthors = ["A <a@b>"]\ncategories = ["x"]\nname = "cat"\n\n[dependencies]\nserde = "1"\n', 'src/lib.rs': 'pub fn show() {}\n', 'examples/one.rs': 'use cat::show;\nfn main() { show(); }\n', 'other/Cargo.toml': '[dependencies]\nname = "no"\n' });
+  assert.deepEqual(snapshot.packages.map(item => item.name), ['cat', null]);
+  const index = await CodeIndex.build(snapshot);
+  assert.equal(index.facts.get('examples/one.rs').calls[0].resolution, 'resolved');
+});

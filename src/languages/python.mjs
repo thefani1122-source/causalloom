@@ -32,6 +32,8 @@ const PROPERTY_DECORATORS = /^(?:(?:functools\.)?cached_property|property|(?:abc
 const BINDING_NODES = new Set(['assignment', 'augmented_assignment', 'named_expression', 'for_statement', 'for_in_clause', 'as_pattern', 'global_statement', 'nonlocal_statement', 'return_statement', 'yield']);
 const VALUE_PARENTS = new Set(['argument_list', 'list', 'tuple', 'set', 'return_statement', 'expression_list', 'conditional_expression', 'boolean_operator']);
 
+/** What these return may well hold objects of the project (deque.popleft, dict.get, copy): unknown rather than external. */
+const CONTAINER_MODULES = /^(?:builtins|collections|copy|contextlib|functools|itertools|operator|typing|weakref|queue|heapq|contextvars)(?:\.|$)/;
 const isFixture = symbol => symbol?.kind === 'function' && (symbol.decorators ?? []).some(decorator => /^(?:pytest\.|pytest_asyncio\.)?fixture$/.test(decorator.name));
 
 /** How a name or attribute is used, when it is not a call: 'value', 'decorator', 'read', 'write', or null to ignore it. */
@@ -487,6 +489,7 @@ function resolveAll(localFacts, { packages = [] } = {}) {
     return null;
   };
   const callableTarget = symbol => symbol.kind === 'class' ? (membersOf.get(symbol.id)?.get('__init__') ?? symbol) : symbol;
+  const memberNames = new Set([...symbolsById.values()].filter(symbol => symbol.kind === 'method' || symbol.kind === 'function').map(symbol => symbol.name));
   const getterNames = new Set([...symbolsById.values()].filter(symbol => symbol.kind === 'getter' || symbol.kind === 'setter').map(symbol => symbol.name));
   const types = new TypeEvaluator({
     scopesOf: file => localFacts.get(file)?.scopes, symbolsById, membersOf, findMember, classBases, exportOf,
@@ -585,7 +588,7 @@ function resolveAll(localFacts, { packages = [] } = {}) {
         if (value?.kind === 'function') result = { to: value.id, resolution: RESOLUTION.RESOLVED, method: 'python-inferred-type' };
         else if (value?.kind === 'class') result = { to: callableTarget(symbolsById.get(value.id)).id, resolution: RESOLUTION.RESOLVED, method: 'python-inferred-type' };
         else if (value?.kind === 'instance') { const target = findMember(symbolsById.get(value.id), '__call__'); if (target) result = { to: target.id, resolution: RESOLUTION.RESOLVED, method: 'python-inferred-type' }; }
-        else if (value?.kind === 'external' || value?.kind === 'builtin') result = { resolution: RESOLUTION.EXTERNAL, method: 'python-inferred-external' };
+        else if (value?.kind === 'builtin' || (value?.kind === 'external' && !(CONTAINER_MODULES.test(value.module) && memberNames.has(call.member)))) result = { resolution: RESOLUTION.EXTERNAL, method: 'python-inferred-external' };
         else if (types.localBinding(rootName(fx), owner)) result = { resolution: RESOLUTION.UNRESOLVED, method: 'python-local-binding' };
       }
       facts.calls.push({ ...site, ...result, evidence: EVIDENCE.HEURISTIC });

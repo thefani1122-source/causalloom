@@ -25,6 +25,7 @@ Name symbols as `Class.method`, `function`, `path/file.ts:name` or `path/file.ts
 - `:12,:40` are line numbers in the file named above them. `L2` is the distance from the symbol. `→ Y` says the caller gets there through Y.
 - `?` marks a call through an interface or base method: which implementation runs depends on the object.
 - "Not resolved: N other calls" are same-named calls on values of unknown type. Look at those lines if they matter; everything else is already resolved, so a second search by name adds nothing.
+- "L2 and deeper may be incomplete" names callers that themselves have unresolved calls. Trace or search those names if the list has to be complete.
 - "Passed as a value" lists callbacks and registrations: the function runs, but from somewhere else.
 
 ## When to use text search instead

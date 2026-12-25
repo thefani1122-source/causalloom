@@ -31,6 +31,7 @@ await build({
   bundle: true, platform: 'node', format: 'esm', target: 'node20', minify: true, legalComments: 'none', charset: 'utf8',
   // The TypeScript compiler is CommonJS and calls require() for Node built-ins.
   banner: { js: "import { createRequire as __createRequire } from 'node:module';\nimport { fileURLToPath as __toPath } from 'node:url';\nconst require = __createRequire(import.meta.url), __filename = __toPath(import.meta.url), __dirname = __toPath(new URL('.', import.meta.url));" },
+  define: { CAUSALLOOM_BUNDLED_VERSION: JSON.stringify(JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version) },
   logLevel: 'warning'
 });
 

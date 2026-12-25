@@ -12,7 +12,7 @@ import { engineFor } from './engine.mjs';
 import { INTEL_TOOLS, INTEL_TOOL_NAMES, IntelTools, validateIntelArgs } from './mcp/intel-tools.mjs';
 import { COMPACT_INSTRUCTIONS, COMPACT_TOOLS, COMPACT_TOOL_NAMES, CompactTools, validateCompactArgs } from './mcp/compact-tools.mjs';
 
-const SERVER_INFO = { name: 'causalloom', version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version };
+const SERVER_INFO = { name: 'causalloom', version: typeof CAUSALLOOM_BUNDLED_VERSION === 'string' ? CAUSALLOOM_BUNDLED_VERSION : JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version };
 const MODERN_PROTOCOL_VERSION = '2026-07-28';
 const LEGACY_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SUPPORTED_PROTOCOL_VERSIONS = [MODERN_PROTOCOL_VERSION, ...LEGACY_PROTOCOL_VERSIONS];

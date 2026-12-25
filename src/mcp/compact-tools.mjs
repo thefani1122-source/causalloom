@@ -49,7 +49,7 @@ export const COMPACT_TOOLS = [
 ];
 export const COMPACT_TOOL_NAMES = new Set(COMPACT_TOOLS.map(item => item.name));
 
-export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a compiler-grade index of this repository (TypeScript/JavaScript, Python, Rust). Use trace for who calls / what is affected / how does A reach B, explain to understand a symbol, outline to find code, changes to review a diff. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
+export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a type-aware index of this repository (TypeScript/JavaScript through the TypeScript compiler; Python and Rust through type inference). Use trace for who calls / what is affected / how does A reach B, explain to understand a symbol, outline to find code, changes to review a diff. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep; calls it could not resolve are listed as such, check those. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
 
 const MAX_ROWS = 220;
 const MAX_SOURCE_LINES = 220;
@@ -248,6 +248,10 @@ export class CompactTools {
       out.push(unknown.length
         ? `\nNot resolved: ${plural(unknown.length, 'other call')} to something named "${symbol.name}" on a value of unknown type: ${unknown.slice(0, 10).map(site => `${site.file}:${site.line}`).join(', ')}${unknown.length > 10 ? ` +${unknown.length - 10}` : ''}`
         : `\nNo unresolved call to a "${symbol.name}" remains in the indexed non-test code.`);
+      // A gap at one level hides everything above it: say where the deeper levels may be short.
+      const gaps = new Map();
+      for (const row of depth > 1 ? entries : []) if (row.depth < depth && !isTest(row) && row.symbol.name !== symbol.name && !gaps.has(row.symbol.name)) { const count = this.unresolvedNamesakes(index, row.symbol).length; if (count) gaps.set(row.symbol.name, count); }
+      if (gaps.size) { const list = [...gaps].sort((a, b) => b[1] - a[1]); out.push(`L2 and deeper may be incomplete: unresolved calls to ${list.slice(0, 6).map(([name, count]) => `.${name} ×${count}`).join(', ')}${list.length > 6 ? ` +${list.length - 6} names` : ''}, on values of unknown type.`); }
       const skipped = (index.snapshot.omitted?.files ?? 0) + (index.snapshot.omitted?.beyondFileLimit ?? 0);
       if (skipped) out.push(`${plural(skipped, 'file')} not indexed (symlink, unreadable or over the size limit).`);
     } else {
