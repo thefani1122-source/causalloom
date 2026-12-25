@@ -1,0 +1,15 @@
+{
+  "name": "causalloom",
+  "version": "0.6.0",
+  "description": "Code understanding for agents: who calls this, what does it reach, what does this change break. Answers come from a compiler-grade index of TypeScript, JavaScript, Python and Rust instead of repeated text search.",
+  "author": { "name": "CausalLoom" },
+  "repository": "https://github.com/thefani1122-source/causalloom",
+  "license": "MIT",
+  "keywords": ["code-intelligence", "call-graph", "impact-analysis", "code-review", "mcp"],
+  "mcpServers": {
+    "causalloom": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/causalloom.mjs", "mcp", "${CLAUDE_PROJECT_DIR}"]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import process from 'node:process';
@@ -598,7 +598,12 @@ export async function startMcpServer(rootPath = '.', { tools: surface = process.
   input.on('close', () => { queue.finally(() => intel.engine.close().catch(() => {})).finally(() => process.exit(0)); });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** Started as a program: directly or through the npm bin link, but not from inside the bundled CLI. */
+function startedDirectly() {
+  try { const script = realpathSync(process.argv[1] ?? ''); return path.basename(script) === 'mcp-server.mjs' && script === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+}
+if (startedDirectly()) {
   const flag = process.argv.find(value => value.startsWith('--tools='));
   startMcpServer(process.argv.slice(2).find(value => !value.startsWith('--')) ?? process.env.CLAUDE_PROJECT_DIR ?? '.', flag ? { tools: flag.slice(8) } : {}).catch(error => {
     process.stderr.write(`CausalLoom MCP failed to start: ${error instanceof Error ? error.message : String(error)}\n`);

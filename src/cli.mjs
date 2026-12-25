@@ -21,7 +21,7 @@ function findingOrigin(finding, changedFiles, addedLines) {
 }
 
 function usage() {
-  console.log(`CausalLoom — causal code intelligence\n\nUsage:\n${COMPACT_USAGE}\n  causalloom map <directory>\n  causalloom audit <directory>\n  causalloom explain <directory> <function-name>\n  causalloom graph <directory> <output.json>\n  causalloom review <directory> [request] [--scope auto|diff|repo|path|tests] [--path src/file.ts] [--base origin/main]\n  causalloom mcp [directory] [--tools=all]  # stdio MCP server; default tools: outline, explain, trace, changes\n\nReview mode is read-only. It emits evidence-backed candidates; it does not edit files.\n${INTEL_USAGE}`);
+  console.log(`CausalLoom — causal code intelligence\n\nUsage:\n${COMPACT_USAGE}\n  causalloom map <directory>\n  causalloom audit <directory>\n  causalloom explain <directory> <function-name>\n  causalloom graph <directory> <output.json>\n  causalloom review <directory> [request] [--scope auto|diff|repo|path|tests] [--path src/file.ts] [--base origin/main]\n  causalloom mcp [directory] [--tools=all]  # stdio MCP server; default tools: outline, explain, trace, changes\n  causalloom config <claude|codex|cursor|vscode|gemini|opencode|json>  # print the MCP configuration for an agent\n\nReview mode is read-only. It emits evidence-backed candidates; it does not edit files.\n${INTEL_USAGE}`);
 }
 
 function parseReviewArgs(args) {
@@ -48,7 +48,10 @@ if (command === 'mcp') {
   const root = directory && !directory.includes('${') ? directory : process.env.CLAUDE_PROJECT_DIR ?? '.';
   await startMcpServer(path.resolve(root), flag ? { tools: flag.slice(8) } : {});
 } else if (!command || command === '--help' || command === '-h') usage();
-else if (COMPACT_COMMANDS.has(command)) {
+else if (command === 'config') {
+  try { (await import('./cli-config.mjs')).runConfigCommand(process.argv[3]); }
+  catch (error) { console.error(error.message); process.exitCode = 2; }
+} else if (COMPACT_COMMANDS.has(command)) {
   try { await runCompactCommand(command, process.argv.slice(3)); }
   catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 2; }
 } else if (INTEL_COMMANDS.has(command)) {

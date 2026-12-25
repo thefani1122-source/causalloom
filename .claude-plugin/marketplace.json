@@ -1,0 +1,15 @@
+{
+  "name": "causalloom",
+  "description": "CausalLoom: a code graph that coding agents can ask instead of searching text.",
+  "owner": {
+    "name": "CausalLoom"
+  },
+  "plugins": [
+    {
+      "name": "causalloom",
+      "source": "./",
+      "description": "Code understanding for agents: callers, call paths, symbol cards and change impact for TypeScript, JavaScript, Python and Rust.",
+      "category": "development"
+    }
+  ]
+}

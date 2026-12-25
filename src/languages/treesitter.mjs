@@ -8,20 +8,28 @@
  * are optional dependencies; when they are missing the adapters report
  * themselves unavailable and the files are listed as not analyzed.
  */
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 let runtime = null;
 const languages = new Map();
 
+/** A WASM file shipped beside the bundled build, else the one in its npm package. */
+function wasmPathOf(packageName, file) {
+  const bundled = fileURLToPath(new URL(`./wasm/${file}`, import.meta.url));
+  return existsSync(bundled) ? bundled : require.resolve(`${packageName}/${file}`);
+}
+
 export async function loadGrammar(packageName, wasmFile) {
   if (!runtime) {
     const module = await import('web-tree-sitter');
-    await module.Parser.init();
+    await module.Parser.init({ locateFile: file => wasmPathOf('web-tree-sitter', file) });
     runtime = module;
   }
   if (!languages.has(packageName)) {
-    const wasmPath = require.resolve(`${packageName}/${wasmFile}`);
+    const wasmPath = wasmPathOf(packageName, wasmFile);
     languages.set(packageName, await runtime.Language.load(wasmPath));
   }
   const parser = new runtime.Parser();

@@ -2,12 +2,15 @@ import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { TsModuleResolver } from './languages/ts-resolution.mjs';
 
 // TypeScript's bundled standard-library declarations (read from the installed
 // `typescript` package, never from the analyzed repository). Parsed once per
 // process and shared across Program rebuilds.
-const LIB_DIR = path.dirname(ts.getDefaultLibFilePath({}));
+// The bundled build ships them next to itself in lib/.
+const BUNDLED_LIB = fileURLToPath(new URL('./lib/', import.meta.url)).replace(/[\\/]$/, '');
+const LIB_DIR = (existsSync(path.join(BUNDLED_LIB, 'lib.d.ts')) ? BUNDLED_LIB : path.dirname(ts.getDefaultLibFilePath({}))).replaceAll('\\', '/');
 const libSourceFiles = new Map();
 function libSourceFile(fileName, languageVersion) {
   if (!libSourceFiles.has(fileName)) {
