@@ -1,11 +1,11 @@
 /**
- * Build the self-contained distribution in dist/: one JavaScript file with the
+ * Build the self-contained distribution in plugin/dist/: one JavaScript file with the
  * TypeScript compiler inside, TypeScript's standard library declarations and
  * the Tree-sitter grammars. It needs Node.js and nothing else, which is what
  * lets the plugin run right after it is downloaded, without npm install.
  *
- *   node scripts/build.mjs           write dist/
- *   node scripts/build.mjs --check   fail when dist/ does not match the sources
+ *   node scripts/build.mjs           write plugin/dist/
+ *   node scripts/build.mjs --check   fail when plugin/dist/ does not match the sources
  */
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
 const check = process.argv.includes('--check');
-const dist = path.join(root, 'dist');
+const dist = path.join(root, 'plugin', 'dist');
 const out = check ? await mkdtemp(path.join(os.tmpdir(), 'causalloom-dist-')) : dist;
 
 if (!check) await rm(dist, { recursive: true, force: true });
@@ -54,6 +54,6 @@ if (check) {
   const stale = [...new Set([...expected, ...actual])].filter(file => !expected.includes(file) || !actual.includes(file));
   for (const file of expected.filter(name => actual.includes(name))) if (!(await readFile(path.join(out, file))).equals(await readFile(path.join(dist, file)))) stale.push(file);
   await rm(out, { recursive: true, force: true });
-  if (stale.length) { console.error(`dist/ is out of date (${stale.slice(0, 5).join(', ')}). Run: npm run build`); process.exit(1); }
-  console.log('dist/ matches the sources.');
+  if (stale.length) { console.error(`plugin/dist/ is out of date (${stale.slice(0, 5).join(', ')}). Run: npm run build`); process.exit(1); }
+  console.log('plugin/dist/ matches the sources.');
 }
