@@ -28,12 +28,12 @@ test('Pyright resolves a method call on an inferred type that the syntactic reso
     await writeTree(root, {
       'pkg/__init__.py': '',
       'pkg/greet.py': 'class Greeter:\n    def hello(self, name):\n        return "hi " + name\n\n\ndef make():\n    return Greeter()\n',
-      'pkg/use.py': 'from pkg.greet import make\n\n\ndef run():\n    g = make()\n    return g.hello("x")\n'
+      'pkg/use.py': 'from pkg.greet import make\n\n\ndef run():\n    g = {"a": make()}["a"]\n    return g.hello("x")\n'
     });
     const result = await crossCheck(root, { language: 'python' });
     assert.equal(result.counts.disagree, 0);
     assert.ok(result.counts.agree >= 2, `make() and Greeter() agree: ${JSON.stringify(result.counts)}`);
-    assert.equal(result.counts.gain, 1, 'g.hello() needs the inferred type of g');
+    assert.equal(result.counts.gain, 1, 'g.hello() needs the element type of a dict literal');
     assert.equal(result.examples.gain[0].call, 'g.hello');
     assert.match(result.examples.gain[0].server, /^Greeter\.hello /);
     assert.equal(result.examples.gain[0].ours, 'unresolved');

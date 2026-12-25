@@ -158,8 +158,8 @@ test('Pyright: an inferred-type call the syntactic resolver leaves unresolved is
   const root = await changedRepo({
     'pkg/__init__.py': '',
     'pkg/greet.py': 'class Greeter:\n    def hello(self, name):\n        return "hi " + name\n\n\ndef make():\n    return Greeter()\n',
-    'pkg/use.py': 'from pkg.greet import make\n\n\ndef run():\n    g = make()\n    return g\n'
-  }, { 'pkg/use.py': 'from pkg.greet import make\n\n\ndef run():\n    g = make()\n    return g.hello("x")\n' });
+    'pkg/use.py': 'from pkg.greet import make\n\n\ndef run():\n    g = {"a": make()}["a"]\n    return g\n'
+  }, { 'pkg/use.py': 'from pkg.greet import make\n\n\ndef run():\n    g = {"a": make()}["a"]\n    return g.hello("x")\n' });
   const engine = new Engine(root, { cacheDir: false, semantic: { languages: ['python'] } });
   try {
     const { changeSet } = await engine.changeSet({ base: 'HEAD~1', head: 'HEAD', useMergeBase: false });

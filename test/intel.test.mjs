@@ -208,7 +208,7 @@ test('adapter registry reports capabilities and availability for every language'
   for (const language of ['typescript', 'javascript', 'python', 'rust']) assert.ok(byLanguage.has(language), language);
   const python = report.find(item => item.id === 'python-tree-sitter');
   assert.equal(python.capabilities['call-resolution'], 'heuristic');
-  assert.equal(python.capabilities['type-resolution'], 'none');
+  assert.equal(python.capabilities['type-resolution'], 'heuristic');
   assert.ok(python.limitations.length > 0);
   assert.equal(report.find(item => item.id === 'typescript-compiler').capabilities['call-resolution'], 'semantic');
 });
