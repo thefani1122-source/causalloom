@@ -3,6 +3,8 @@ description: Evidence-led code review using CausalLoom; read-only unless remedia
 argument-hint: [review request, optional]
 ---
 
+These steps use the review tools: start the server with `--tools=all`. With the default four tools, use `changes` and `trace` instead.
+
 Review request: $ARGUMENTS
 
 1. Prefer the native CausalLoom MCP tools when connected. The server supports MCP 2026-07-28 discovery/per-request metadata and legacy initialize-based clients. Call `review_repository` with `$ARGUMENTS`; if no argument was supplied, use `review my code`.

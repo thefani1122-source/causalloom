@@ -1,10 +1,25 @@
 # Agent integrations
 
-CausalLoom is a read-only analysis tool. It gives Codex or Claude Code a structured map of source-to-effect candidates, evidence spans, the review scope, and explicit coverage gaps. The agent remains responsible for checking intent, testing behavior, and deciding whether a candidate is a real defect.
+CausalLoom runs as an MCP server over stdio. By default it serves four read-only tools: `trace`, `explain`, `outline` and `changes`. It needs Node.js 20.19 or newer. `plugin/dist` is self-contained, so nothing has to be installed.
 
-## Native MCP tools (recommended)
+## Set-up by agent
 
-The stdio MCP server exposes 17 read-only tools.
+| Agent | How |
+|---|---|
+| Claude Code | The plugin: `claude plugin marketplace add thefani1122-source/causalloom`, then `claude plugin install causalloom@causalloom`. It brings the server and two skills, `code-graph` and `review-change`. |
+| Codex, Cursor, VS Code, Gemini CLI, opencode | Clone the repository and run `node plugin/dist/causalloom.mjs config <agent>`, with `codex`, `cursor`, `vscode`, `gemini` or `opencode`. It prints the block and names the file it belongs in; it changes nothing itself. |
+| Any other MCP client | `node plugin/dist/causalloom.mjs config json` |
+| Agents without MCP | Let them run `node …/causalloom.mjs trace\|symbol\|outline\|changes`, and copy [codex/AGENTS.md](./codex/AGENTS.md) into the instructions they read. |
+
+Tested here: the Claude Code plugin, installed from a marketplace and used in a session, and the MCP protocol itself with both `initialize` and `server/discover` clients. The configurations for the other agents follow their documented formats but were not run in those agents.
+
+The server indexes the directory given after `mcp`. Without one it uses `CLAUDE_PROJECT_DIR`, then the directory it was started in.
+
+**The first question on a large repository waits for the index**: about 12 s for NestJS (2,400 TypeScript files). Indexing starts as soon as the client connects. Allow a tool timeout of 120 s. The cache lives in `CAUSALLOOM_CACHE_DIR`, or `~/.cache/causalloom`, never in the repository.
+
+## The review tools
+
+`--tools=all` (or `CAUSALLOOM_TOOLS=all`) adds the 17 JSON review tools.
 
 **Code-intelligence engine (v0.5).** Change analysis and large-pull-request review for TypeScript/JavaScript (semantic, via the TypeScript compiler), Python and Rust (syntactic, with heuristic cross-file binding):
 
@@ -26,15 +41,11 @@ The stdio MCP server exposes 17 read-only tools.
 
 **Protocol and behaviour.**
 
-- MCP 2026-07-28 stateless discovery (`server/discover`, per-request `_meta`) and legacy `initialize` clients (2025-11-25, 2025-06-18) are both supported.
+- MCP 2026-07-28 stateless discovery (`server/discover`, per-request `_meta`) and legacy `initialize` clients (2024-11-05 to 2025-11-25) are both supported.
 - Requests can be cancelled with `notifications/cancelled`.
 - Responses are paginated and capped at 150,000 characters.
 
-**Setup.** For Codex, merge [`codex/config.toml.example`](./codex/config.toml.example) into `~/.codex/config.toml`. For Claude Code, merge [`claude/.mcp.json.example`](./claude/.mcp.json.example) into the target repository's `.mcp.json`. Replace both absolute paths in the examples.
-
-**First call on a large repository builds the index.** Measured cold times on this project's benchmark machine were about 11 s for NestJS (2,380 TypeScript files). Later calls reuse the index in memory and on disk. Allow a tool timeout of at least 120 s. The facts cache lives in `CAUSALLOOM_CACHE_DIR`, or `~/.cache/causalloom` if that is unset, never inside the repository. Review hypotheses and coverage are saved there too. After a server restart, `analyze_change` restores them only for the identical change set: same effective base commit, head and head snapshot. `reviewState` in its response says whether it did.
-
-Start manually with `node /absolute/path/to/causalloom/src/cli.mjs mcp /absolute/path/to/target-repository`. MCP uses stdio; do not redirect protocol stdout to a log file.
+Start manually with `node /absolute/path/to/causalloom/src/cli.mjs mcp /absolute/path/to/target-repository --tools=all`. MCP uses stdio; do not redirect protocol stdout to a log file.
 
 ## Codex
 

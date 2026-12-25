@@ -352,7 +352,7 @@ export async function runEvaluation({ agentCmd, conditions = ['A', 'B', 'C'], ca
       const prompt = `${promptFor(testCase, condition, { findingsVia })}${findingsVia === 'file' ? `\nFindings file: ${outputFile}` : ''}\n`;
       await writeFile(promptFile, prompt);
       // Each run gets its own CausalLoom cache, so no run sees state from another.
-      await writeFile(mcpConfig, JSON.stringify({ mcpServers: ['A', 'Ax'].includes(condition) ? {} : { causalloom: { command: process.execPath, args: [causalloomCli, 'mcp', root], env: { CAUSALLOOM_CACHE_DIR: path.join(scratch, 'cache') } } } }, null, 2));
+      await writeFile(mcpConfig, JSON.stringify({ mcpServers: ['A', 'Ax'].includes(condition) ? {} : { causalloom: { command: process.execPath, args: [causalloomCli, 'mcp', root, '--tools=all'], env: { CAUSALLOOM_CACHE_DIR: path.join(scratch, 'cache') } } } }, null, 2));
       const values = { repo: root, prompt_file: promptFile, prompt, output_file: outputFile, mcp_config: mcpConfig, causalloom_cli: causalloomCli, condition };
       const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
       // {name} is shell-quoted; {name:raw} is inserted as is (for values embedded in other quoting, e.g. TOML).

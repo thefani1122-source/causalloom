@@ -1,4 +1,17 @@
-# CausalLoom review protocol
+# CausalLoom
+
+CausalLoom has already resolved this repository's calls (TypeScript, JavaScript, Python, Rust). Ask it before running repeated searches:
+
+- `trace {symbol}`: who calls this; `depth: 3` for what a change can affect; `direction: "callees"` for what it runs; `to` for how one function reaches another.
+- `explain {symbol}`: source, callers, callees, hierarchy and tests of one function or class.
+- `outline {}`, `{path}` or `{query}`: find code.
+- `changes {base}`: what a diff changed and the untouched code it affects.
+
+Calls listed as not resolved need a look at the source. Use text search for strings, comments, configuration and other languages. Without MCP, the command line gives the same answers: `trace`, `symbol`, `outline`, `changes`.
+
+The rest of this file is the longer review protocol. It needs the server to be started with `--tools=all`.
+
+## CausalLoom review protocol
 
 When the user asks to review code, use CausalLoom as a deterministic evidence index before reasoning from broad repository context.
 

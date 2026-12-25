@@ -1,11 +1,10 @@
 # Merge this block into ~/.codex/config.toml.
-# Replace both absolute paths for your machine and target repository.
+# Replace the path. It indexes the directory Codex runs in. `causalloom config codex` prints this filled in.
 [mcp_servers.causalloom]
 command = "node"
 args = [
-  "/absolute/path/to/causalloom/src/cli.mjs",
-  "mcp",
-  "/absolute/path/to/target-repository"
+  "/absolute/path/to/causalloom/plugin/dist/causalloom.mjs",
+  "mcp"
 ]
 startup_timeout_sec = 20
 # The first engine call on a large repository builds the index (about 11 s for 2,400 TS files).

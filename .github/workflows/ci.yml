@@ -13,6 +13,7 @@ jobs:
       - run: npm install --ignore-scripts
       - run: npm test
       - run: npm run eval
+      - run: npm run build:check
       - run: node src/cli.mjs map .
   # Optional and informational (continue-on-error): installs pinned language servers and runs the
   # semantic-service tests against them. A missing server fails this job instead of skipping, so a

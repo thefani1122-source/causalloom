@@ -1,5 +1,23 @@
 # Engineering status and next research directions
 
+## Added in v0.6 (2026-12-25)
+
+See [verification-2026-12-25.md](./verification-2026-12-25.md).
+
+- Four compact text tools by default; the 17 review tools behind `--tools=all`.
+- Self-contained plugin for Claude Code, `causalloom config` for other agents, the same answers on the command line.
+- Graph: calls inside closures count for the enclosing function, inherited constructors, accessors, JSX, decorators, callbacks, `super`; type inference for Python and Rust receivers; module augmentation; crate names.
+
+Not done:
+
+- **Answer quality on open questions is not measured**, only cost. That needs graded answers.
+- **Bug finding is not measured** for the new tools. The cases in `eval/llm-review` are too small to show a difference.
+- Python flow: a name that is bound to different types one after the other is unknown everywhere in the function, and `isinstance` does not narrow. Values from untyped containers stay unknown.
+- Rust: `.into()` and `.to_string()` are not linked to the `From` and `Display` implementations they run.
+- TypeScript: dependency injection by token, and calls into packages whose types are not in the repository.
+- Cold index time and memory (12 s and 0.8 GB on NestJS). The language service could be started per package.
+- The configurations for Codex, Cursor, VS Code, Gemini CLI and opencode have not been run in those agents.
+
 ## Added after v0.5 (2026-12-16; package version unchanged)
 
 See [verification-2026-12-16.md](./verification-2026-12-16.md).
