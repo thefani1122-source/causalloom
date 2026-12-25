@@ -10,12 +10,13 @@ import { planReviewIntent } from './review-intent.mjs';
 import { gitReviewState, loadWorkspace } from './workspace.mjs';
 import { engineFor } from './engine.mjs';
 import { INTEL_TOOLS, INTEL_TOOL_NAMES, IntelTools, validateIntelArgs } from './mcp/intel-tools.mjs';
+import { COMPACT_INSTRUCTIONS, COMPACT_TOOLS, COMPACT_TOOL_NAMES, CompactTools, validateCompactArgs } from './mcp/compact-tools.mjs';
 
 const SERVER_INFO = { name: 'causalloom', version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version };
 const MODERN_PROTOCOL_VERSION = '2026-07-28';
-const LEGACY_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18'];
+const LEGACY_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SUPPORTED_PROTOCOL_VERSIONS = [MODERN_PROTOCOL_VERSION, ...LEGACY_PROTOCOL_VERSIONS];
-const SERVER_INSTRUCTIONS = 'CausalLoom is read-only code intelligence for review. It supplies evidence; you remain the reviewer and decide. Every relationship carries a resolution (resolved/possible/ambiguous/external/unresolved) and an evidence class (observed-source-fact, static-derived, heuristic-inference); do not treat heuristic or name-only matches as established. Static findings are candidates, never confirmed bugs: inspect exact spans and reproduce behavior before reporting a defect. Zero findings does not mean bug-free. For a change: analyze_change, then get_context per review unit, change_impact, investigate with the concern that fits the kind of change (analyze_change behaviourSignals name it), read_source, record_hypothesis, review_coverage. Using these tools is optional: skip any step that does not help the review, and do not report a change as correct because the tools found nothing.';
+const REVIEW_INSTRUCTIONS = 'CausalLoom is read-only code intelligence for review. It supplies evidence; you remain the reviewer and decide. Every relationship carries a resolution (resolved/possible/ambiguous/external/unresolved) and an evidence class (observed-source-fact, static-derived, heuristic-inference); do not treat heuristic or name-only matches as established. Static findings are candidates, never confirmed bugs: inspect exact spans and reproduce behavior before reporting a defect. Zero findings does not mean bug-free. For a change: analyze_change, then get_context per review unit, change_impact, investigate with the concern that fits the kind of change (analyze_change behaviourSignals name it), read_source, record_hypothesis, review_coverage. Using these tools is optional: skip any step that does not help the review, and do not report a change as correct because the tools found nothing.';
 const MAX_REVIEW_PAGE = 100;
 const DEFAULT_REVIEW_PAGE = 30;
 const TOOLS = [
@@ -181,10 +182,21 @@ function paginate(items, { limit, offset }) {
   return { items: page, pagination: { offset, limit, total: items.length, hasMore: offset + page.length < items.length } };
 }
 
-export async function startMcpServer(rootPath = '.') {
+/**
+ * @param {string} rootPath repository root
+ * @param {{ tools?: 'compact'|'all' }} options 'compact' (default) serves outline, explain, trace
+ *   and changes. 'all' adds the detailed review tools (17 more), which return JSON with an
+ *   evidence class on every relationship. CAUSALLOOM_TOOLS=all does the same.
+ */
+export async function startMcpServer(rootPath = '.', { tools: surface = process.env.CAUSALLOOM_TOOLS ?? 'compact' } = {}) {
+  if (!['compact', 'all'].includes(surface)) throw new Error(`Unknown tool set "${surface}": use compact or all.`);
   const root = path.resolve(rootPath);
+  const ALL = surface === 'all';
+  const SERVED = ALL ? [...COMPACT_TOOLS, ...TOOLS] : COMPACT_TOOLS;
+  const SERVER_INSTRUCTIONS = ALL ? `${COMPACT_INSTRUCTIONS}\n\n${REVIEW_INSTRUCTIONS}` : COMPACT_INSTRUCTIONS;
   let cached = null;
   const intel = new IntelTools(engineFor(root));
+  const compact = new CompactTools(intel.engine);
   const inflight = new Map();
   // Cancellations for requests still waiting in the queue; bounded so stray ids cannot grow it.
   const cancelledBeforeStart = new Set();
@@ -202,6 +214,8 @@ export async function startMcpServer(rootPath = '.') {
   }
 
   async function callTool(name, rawArgs, signal) {
+    if (COMPACT_TOOL_NAMES.has(name)) return compact.call(name, validateCompactArgs(name, rawArgs), { signal });
+    if (!ALL) throw new Error(`Unknown CausalLoom tool: ${name}. Available: ${[...COMPACT_TOOL_NAMES].join(', ')}.`);
     // Engine-backed tools never trigger the legacy whole-workspace analysis.
     if (INTEL_TOOL_NAMES.has(name)) return intel.call(name, validateIntelArgs(name, rawArgs ?? {}), { signal });
     const args = validateArgs(name, rawArgs);
@@ -412,6 +426,8 @@ export async function startMcpServer(rootPath = '.') {
     throw new Error(`Unknown CausalLoom tool: ${name}`);
   }
 
+  // Index in the background once a client has connected, so the first question does not wait for it.
+  const warm = () => { intel.engine.refresh().catch(() => { /* the first tool call reports it */ }); };
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false });
   let queue = Promise.resolve();
   // Legacy initialization selects process-scoped semantics. Modern requests
@@ -428,7 +444,7 @@ export async function startMcpServer(rootPath = '.') {
       send(rpcError(message?.id, -32600, 'Invalid Request')); return;
     }
     const hasId = Object.hasOwn(message, 'id');
-    if (!hasId && message.method.startsWith('notifications/')) return;
+    if (!hasId && message.method.startsWith('notifications/')) { if (message.method === 'notifications/initialized') warm(); return; }
     const id = hasId ? message.id : null;
 
     const sendModernResult = result => send({ jsonrpc: '2.0', id, result: {
@@ -469,13 +485,12 @@ export async function startMcpServer(rootPath = '.') {
 
     if (message.method === 'initialize') {
       const requested = message.params?.protocolVersion;
-      if (typeof requested !== 'string' || !LEGACY_PROTOCOL_VERSIONS.includes(requested)) {
-        sendUnsupportedVersion(requested);
-        return;
-      }
-      legacyProtocolVersion = requested;
+      if (typeof requested !== 'string' || requested === MODERN_PROTOCOL_VERSION) { sendUnsupportedVersion(requested); return; }
+      // Version negotiation: an unknown version is answered with the newest one served here,
+      // and the client decides whether to continue.
+      legacyProtocolVersion = LEGACY_PROTOCOL_VERSIONS.includes(requested) ? requested : LEGACY_PROTOCOL_VERSIONS[0];
       send({ jsonrpc: '2.0', id, result: {
-        protocolVersion: requested,
+        protocolVersion: legacyProtocolVersion,
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
         instructions: SERVER_INSTRUCTIONS
@@ -512,9 +527,9 @@ export async function startMcpServer(rootPath = '.') {
     }
     if (message.method === 'tools/list') {
       if (isModernRequest) {
-        sendModernResult({ resultType: 'complete', tools: TOOLS, ttlMs: 60_000, cacheScope: 'public' });
+        sendModernResult({ resultType: 'complete', tools: SERVED, ttlMs: 60_000, cacheScope: 'public' });
       } else {
-        send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+        send({ jsonrpc: '2.0', id, result: { tools: SERVED } });
       }
       return;
     }
@@ -528,7 +543,7 @@ export async function startMcpServer(rootPath = '.') {
       if (hasId) inflight.set(id, controller);
       try {
         const result = await callTool(params.name, params.arguments ?? {}, controller.signal);
-        const toolResult = {
+        const toolResult = typeof result === 'string' ? { content: [{ type: 'text', text: result }], isError: false } : {
           // Engine tools return compact JSON to keep token use proportional to content.
           content: [{ type: 'text', text: INTEL_TOOL_NAMES.has(params.name) ? JSON.stringify(result) : JSON.stringify(result, null, 2) }],
           structuredContent: result,
@@ -584,7 +599,8 @@ export async function startMcpServer(rootPath = '.') {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  startMcpServer(process.argv[2] ?? '.').catch(error => {
+  const flag = process.argv.find(value => value.startsWith('--tools='));
+  startMcpServer(process.argv.slice(2).find(value => !value.startsWith('--')) ?? process.env.CLAUDE_PROJECT_DIR ?? '.', flag ? { tools: flag.slice(8) } : {}).catch(error => {
     process.stderr.write(`CausalLoom MCP failed to start: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });

@@ -754,7 +754,7 @@ test('MCP server exposes native read-only review tools and returns a fresh struc
       await db.users.insert(req.body);
     }
   `);
-  const child = spawn(process.execPath, [server.pathname, root], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [server.pathname, root, '--tools=all'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const pending = new Map();
   let childStderr = '';
@@ -798,7 +798,7 @@ test('MCP server exposes native read-only review tools and returns a fresh struc
     assert.equal(initialized.result.serverInfo.name, 'causalloom');
     assert.ok(initialized.result.capabilities.tools);
     const listed = await request(2, 'tools/list');
-    const names = listed.result.tools.map(tool => tool.name);
+    const names = listed.result.tools.map(tool => tool.name).filter(name => !['outline', 'explain', 'trace', 'changes'].includes(name)); // compact tools: compact.test.mjs
     assert.deepEqual(names.slice(0, 6), ['review_repository', 'inspect_repository', 'list_causal_candidates', 'read_source_evidence', 'explain_function', 'investigate_finding']);
     assert.deepEqual(names.slice(6), ['repository_overview', 'find_symbols', 'symbol_relations', 'read_source', 'analyze_change', 'list_changes', 'change_impact', 'get_context', 'investigate', 'record_hypothesis', 'review_coverage']);
     const review = await request(3, 'tools/call', { name: 'review_repository', arguments: { request: 'review the entire repository', scope: 'repo' } });
@@ -898,7 +898,7 @@ test('MCP server supports the 2026 stateless discovery era and rejects protocol 
   const server = new URL('../src/mcp-server.mjs', import.meta.url);
   await mkdir(join(root, 'src'), { recursive: true });
   await writeFile(join(root, 'src', 'safe.ts'), 'export function safe() { return true; }');
-  const child = spawn(process.execPath, [server.pathname, root], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [server.pathname, root, '--tools=all'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const pending = new Map();
   lines.on('line', line => {
@@ -918,7 +918,7 @@ test('MCP server supports the 2026 stateless discovery era and rejects protocol 
   });
   try {
     const discovery = await request(1, 'server/discover', { _meta: metadata() });
-    assert.deepEqual(discovery.result.supportedVersions, ['2026-07-28', '2025-11-25', '2025-06-18']);
+    assert.deepEqual(discovery.result.supportedVersions, ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
     assert.ok(discovery.result.capabilities.tools);
     assert.equal(discovery.result._meta['io.modelcontextprotocol/serverInfo'].name, 'causalloom');
     assert.ok(discovery.result.instructions.includes('never confirmed bugs'));
@@ -926,7 +926,7 @@ test('MCP server supports the 2026 stateless discovery era and rejects protocol 
 
     const listed = await request(2, 'tools/list', { _meta: metadata() });
     assert.equal(listed.result.resultType, 'complete');
-    assert.equal(listed.result.tools.length, 17);
+    assert.equal(listed.result.tools.length, 21);
     assert.equal(listed.result._meta['io.modelcontextprotocol/serverInfo'].version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 
     const called = await request(3, 'tools/call', {

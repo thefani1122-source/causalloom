@@ -40,6 +40,9 @@ function resolutionRelevantText(filePath, text) {
   } catch { return text; }
 }
 
+/** `super.m()` / `super().m()`: bound to the parent's method, never dispatched to an override. */
+const isSuperCall = call => /^super\b/.test(call.name ?? '');
+
 function checkSignal(signal) { if (signal?.aborted) throw new Cancelled(); }
 
 const TS_CONFIG_RE = /(?:^|\/)(?:tsconfig[^/]*\.json|jsconfig[^/]*\.json|package\.json)$/;
@@ -267,7 +270,8 @@ export class CodeIndex {
       const map = new Map();
       for (const childId of this.children.get(typeId) ?? []) {
         const child = this.symbols.get(childId);
-        if (child && CALLABLE_KINDS.has(child.kind)) map.set(child.name, child);
+        // Constructors and #private members are never dispatched to a subtype.
+        if (child && CALLABLE_KINDS.has(child.kind) && child.kind !== 'constructor' && !child.name.startsWith('#')) map.set(child.kind === 'setter' ? `set ${child.name}` : child.name, child);
       }
       return map;
     };
@@ -321,6 +325,7 @@ export class CodeIndex {
     const calls = (target, extra = {}) => {
       for (const ref of this.callsIn.get(target) ?? []) {
         const call = this.call(ref);
+        if (extra.via && isSuperCall(call)) continue; // super.m() runs that very method
         const resolved = call.to === target;
         out.push({ from: call.from, file: ref.file, line: call.line, callee: call.name, kind: 'call', resolution: resolved ? call.resolution : RESOLUTION.AMBIGUOUS, method: call.method, evidence: call.evidence, call, ...extra });
       }
@@ -480,7 +485,7 @@ export class CodeIndex {
     }
     // Dispatch: a call to an interface/base member may run any implementation.
     for (const item of items) {
-      if (!item.to) continue;
+      if (!item.to || isSuperCall({ name: item.callee })) continue;
       const impls = [...(this.implementations.get(item.to) ?? []), ...(this.overrides.get(item.to) ?? [])];
       if (impls.length) item.possibleTargets = impls.slice(0, 10);
     }
@@ -517,6 +522,41 @@ export class CodeIndex {
       frontier = next;
     }
     return { nodes, truncated };
+  }
+
+  /**
+   * Everything `id` can run directly, one record per site: resolved calls (its named closures
+   * included), accessor and JSX uses, and implementations a call may dispatch to (possible).
+   */
+  outgoing(id) {
+    const out = [];
+    const visit = (owner, inside) => {
+      for (const ref of this.callsOut.get(owner) ?? []) {
+        const call = this.call(ref);
+        const site = { from: owner, inside, file: ref.file, line: call.line, callee: call.name, kind: 'call', resolution: call.resolution };
+        if (!call.to) { out.push({ ...site, to: null, candidates: call.candidates }); continue; }
+        out.push({ ...site, to: call.to });
+        if (isSuperCall(call)) continue;
+        for (const target of [...(this.implementations.get(call.to) ?? []), ...(this.overrides.get(call.to) ?? [])]) out.push({ ...site, to: target, resolution: RESOLUTION.POSSIBLE });
+      }
+      for (const use of this.usesOut.get(owner) ?? []) out.push({ from: owner, inside, to: use.to, file: use.file, line: use.line, callee: this.symbols.get(use.to)?.name, kind: use.kind, resolution: RESOLUTION.RESOLVED });
+      if (CALLABLE_KINDS.has(this.symbols.get(owner)?.kind)) for (const child of this.children.get(owner) ?? []) if (CALLABLE_KINDS.has(this.symbols.get(child).kind)) visit(child, inside ?? this.symbols.get(child).name);
+    };
+    visit(id, null);
+    // Constructing a class runs its field initializers and its own or inherited constructor, not its methods.
+    const symbol = this.symbols.get(id);
+    const constructed = symbol?.kind === 'class' ? id : symbol?.kind === 'constructor' ? symbol.container : null;
+    if (constructed) for (const child of this.children.get(constructed) ?? []) { const field = this.symbols.get(child); if (field.kind === 'field' && !field.static) visit(child, field.name); }
+    if (symbol?.kind === 'class') {
+      const seen = new Set();
+      for (let current = id; current && !seen.has(current);) {
+        seen.add(current);
+        const own = this.ownConstructor(current);
+        if (own) { out.push({ from: id, inside: null, to: own, file: symbol.file, line: symbol.startLine, callee: symbol.name, kind: 'inherited', resolution: RESOLUTION.RESOLVED }); break; }
+        current = (this.supertypes.get(current) ?? []).find(edge => edge.kind === 'extends' && edge.to)?.to;
+      }
+    }
+    return out;
   }
 
   implementationsOf(id) {
