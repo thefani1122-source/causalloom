@@ -47,14 +47,14 @@ test('rust-analyzer resolves a method call on a local value that the syntactic r
   try {
     await writeTree(root, {
       'Cargo.toml': '[package]\nname = "xc"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n',
-      'src/lib.rs': 'pub mod counter;\n\npub fn total() -> u32 {\n    let mut c = counter::Counter::new();\n    c.bump();\n    helper(c.value())\n}\n\nfn helper(x: u32) -> u32 {\n    x + 1\n}\n',
+      'src/lib.rs': 'pub mod counter;\n\npub fn total() -> u32 {\n    let make = || counter::Counter::new();\n    let mut c = make();\n    c.bump();\n    helper(c.value())\n}\n\nfn helper(x: u32) -> u32 {\n    x + 1\n}\n',
       'src/counter.rs': 'pub struct Counter {\n    n: u32,\n}\n\nimpl Counter {\n    pub fn new() -> Self {\n        Counter { n: 0 }\n    }\n\n    pub fn bump(&mut self) {\n        self.n += 1;\n    }\n\n    pub fn value(&self) -> u32 {\n        self.n\n    }\n}\n'
     });
     const result = await crossCheck(root, { language: 'rust' });
     assert.equal(result.counts.disagree, 0);
     assert.ok(result.counts.agree >= 2, `Counter::new and helper agree: ${JSON.stringify(result.counts)}`);
     const gains = result.examples.gain.map(item => item.call).sort();
-    assert.deepEqual(gains, ['c.bump', 'c.value'], 'calls on a local value need its type');
+    assert.deepEqual(gains, ['c.bump', 'c.value'], 'a value returned by a closure needs inference');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

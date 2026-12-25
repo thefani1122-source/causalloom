@@ -67,3 +67,26 @@ test('Python: inherited constructors, properties, overloads, star imports and py
   assert.equal([...index.symbols.values()].filter(symbol => symbol.name === 'parse').length, 1, 'overload stubs are not separate functions');
   assert.deepEqual(callees(index, find(index, 'parses')), [['parse', 'resolved', 'parse']]);
 });
+
+test('Rust: receivers are typed by parameters, fields, return types, wrappers and patterns', async () => {
+  const index = await build({ 'Cargo.toml': '[package]\nname = "w"\nversion = "0.1.0"\n', 'src/lib.rs': [
+    'use std::sync::{Arc, Mutex};', 'use std::collections::HashMap;',
+    'pub struct Wallet;', 'impl Wallet { pub fn new() -> Self { Wallet } pub fn deposit(&self) {} }',
+    'pub struct Other;', 'impl Other { pub fn deposit(&self) {} }',
+    'pub struct Bank { main: Wallet, all: Vec<Wallet>, by_name: HashMap<String, Wallet>, shared: Arc<Mutex<Wallet>> }',
+    'pub enum Shape { Holds(Wallet), Named { w: Wallet }, Empty }',
+    'pub fn param(w: &Wallet) { w.deposit(); }', 'pub fn local() { let w = Wallet::new(); w.deposit(); }',
+    'pub fn boxed(w: Option<Box<Wallet>>) { w.unwrap().deposit(); }', 'pub fn iflet(w: Option<Wallet>) { if let Some(x) = w { x.deposit(); } }',
+    'impl Bank {', '  pub fn field(&self) { self.main.deposit(); }', '  pub fn looped(&self) { for w in &self.all { w.deposit(); } }',
+    '  pub fn closure(&self) { self.all.iter().for_each(|w| w.deposit()); }', '  pub fn mapped(&self) -> Option<()> { self.by_name.get("a")?.deposit(); None }',
+    '  pub fn locked(&self) { self.shared.lock().unwrap().deposit(); }', '}',
+    'pub fn matched(s: Shape) { match s { Shape::Holds(w) => w.deposit(), Shape::Named { w } => w.deposit(), Shape::Empty => {} } }',
+    'pub fn shadowed(w: Wallet) { let w = Other; w.deposit(); }', 'pub fn unknown<T>(w: T) { let f = |x| x; f(w).deposit(); }',
+    'pub fn in_macro(w: Wallet) { assert_eq!(w.deposit(), ()); }', ''
+  ].join('\n') });
+  assert.deepEqual(reached(index, find(index, 'Wallet.deposit'), 1), ['Bank.closure@1', 'Bank.field@1', 'Bank.locked@1', 'Bank.looped@1', 'Bank.mapped@1', 'boxed@1', 'iflet@1', 'in_macro@1', 'local@1', 'matched@1', 'param@1']);
+  assert.deepEqual(reached(index, find(index, 'Other.deposit'), 1), ['shadowed@1']);
+  const macroCall = index.facts.get('src/lib.rs').calls.find(call => call.name === 'w.deposit' && index.symbols.get(call.from).name === 'in_macro');
+  assert.equal(macroCall.line, 23, 'positions inside macros map to the file');
+  assert.equal(macroCall.column, 41);
+});

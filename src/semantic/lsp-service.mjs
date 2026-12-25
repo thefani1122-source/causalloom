@@ -125,7 +125,8 @@ function rustEnvironment(root) {
  * Recent rust-analyzer redirects that lockfile to a scratch path; older versions write it into
  * the repository. The oldest release this project verified not to write one (on a crate without Cargo.lock) is below; older ones
  * are not started unless CAUSALLOOM_RUST_ANALYZER_UNVERIFIED=1. Whatever the version, lockfiles are
- * compared before and after every run, and a change is reported (never undone).
+ * compared before and after every run, and a change is reported (never undone). A repository without
+ * a root Cargo.lock also gets CARGO_RESOLVER_LOCKFILE_PATH outside the repository: 1.100 needs it.
  */
 export const RUST_ANALYZER_VERIFIED_SINCE = '2025-09-14'; // 1.90.0; bisected: 1.89.0 (2025-08-04) creates Cargo.lock, 1.90, 1.91, 1.93 and 1.97 do not
 
@@ -210,7 +211,7 @@ export class SemanticService {
     const quiescent = new Promise(resolve => { quiescentResolve = resolve; if (!server.waitForQuiescent) resolve(); });
     const diagnostics = new Map();
     const env = language === 'rust'
-      ? { CARGO_TARGET_DIR: path.join(os.tmpdir(), `causalloom-ra-target-${hash(this.root).slice(0, 12)}`), RUSTUP_AUTO_INSTALL: '0', CARGO_NET_OFFLINE: process.env.CARGO_NET_OFFLINE ?? 'false', ...(server.env ?? {}) }
+      ? { CARGO_TARGET_DIR: path.join(os.tmpdir(), `causalloom-ra-target-${hash(this.root).slice(0, 12)}`), RUSTUP_AUTO_INSTALL: '0', CARGO_NET_OFFLINE: process.env.CARGO_NET_OFFLINE ?? 'false', ...(existsSync(path.join(this.root, 'Cargo.lock')) ? {} : { CARGO_RESOLVER_LOCKFILE_PATH: path.join(os.tmpdir(), `causalloom-ra-lock-${hash(this.root).slice(0, 12)}`, 'Cargo.lock') }), ...(server.env ?? {}) }
       : { ...(server.env ?? {}) };
     const settings = language === 'python' && environment.pythonPath ? { ...server.settings, python: { ...server.settings.python, pythonPath: environment.pythonPath } } : server.settings;
     const client = new LspClient(executable, server.args, {

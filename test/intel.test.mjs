@@ -254,7 +254,7 @@ test('Rust adapter follows the mod tree, use paths, pub use re-exports and impl 
   assert.equal(index.symbols.get(helper.to).qualifiedName, 'helper');
   assert.equal(helper.consumption, 'try-propagate');
   assert.equal(index.symbols.get(calls.find(call => call.name === 'Store::new').to).qualifiedName, 'Store.new');
-  assert.equal(calls.find(call => call.name === 'Store::new().save').resolution, RESOLUTION.UNRESOLVED, 'method on a value needs type inference');
+  assert.equal(index.symbols.get(calls.find(call => call.name === 'Store::new().save').to).qualifiedName, 'Store.save', 'the declared return type of new() gives the receiver');
   assert.equal(calls.find(call => call.name === 'println!').resolution, RESOLUTION.EXTERNAL);
   const testUse = index.facts.get('tests/it.rs').imports[0];
   assert.equal(testUse.resolution, RESOLUTION.RESOLVED, 're-exported through pub use in the library crate');
