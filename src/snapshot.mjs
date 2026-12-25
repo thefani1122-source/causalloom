@@ -41,6 +41,9 @@ export const INDEXED_LANGUAGES = new Set(['typescript', 'javascript', 'python', 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.turbo', '.vercel', '.output', 'target', 'venv', '.venv', '__pycache__', '.mypy_cache', '.pytest_cache']);
 const VENDORED_RE = /(?:^|\/)(?:node_modules|vendor|vendored|third[_-]party|bower_components|external)\//i;
 const BUILD_OUTPUT_RE = /(?:^|\/)(?:dist|build|out|target|\.next|coverage)\//;
+/** `name = "…"` inside a TOML table; arrays before it are fine, the next table header ends it. */
+const tomlName = (text, table) => new RegExp(`^\\s*\\[(?:${table})\\][^\\n]*\\n(?:(?!\\s*\\[[\\w.\\-"' ]+\\]\\s*(?:#|$))[^\\n]*\\n)*?\\s*name\\s*=\\s*["']([^"']+)["']`, 'm').exec(text);
+
 const TEST_RE = /^(?:integration|e2e-tests?|acceptance)\/|(?:^|\/)(?:test|tests|__tests__|spec|specs|e2e|integration-tests)\/|(?:^|\/)(?:test_[^/]+\.py|[^/]+_test\.(?:py|go|rs)|conftest\.py)$|\.(?:test|spec|e2e-spec)\.[cm]?[jt]sx?$/i;
 const FIXTURE_RE = /(?:^|\/)(?:fixtures?|__fixtures__|__mocks__|mocks?|testdata|snapshots?)\//i;
 const MIGRATION_RE = /(?:^|\/)(?:migrations?|migrate|alembic\/versions|db\/migrate|prisma\/migrations)\//i;
@@ -147,11 +150,11 @@ function discoverPackages(files) {
           dependencies: Object.keys(json.dependencies ?? {}).length, devDependencies: Object.keys(json.devDependencies ?? {}).length });
       } catch { packages.push({ ecosystem: 'npm', name: null, dir: normalizedDir, manifest: filePath, parseError: true }); }
     } else if (/(?:^|\/)Cargo\.toml$/.test(filePath)) {
-      const name = /\[package\][^[]*?\bname\s*=\s*"([^"]+)"/s.exec(text)?.[1] ?? null;
+      const name = tomlName(text, 'package')?.[1] ?? null;
       const workspace = /\[workspace\]/.test(text);
       packages.push({ ecosystem: 'cargo', name, dir: normalizedDir, manifest: filePath, workspace });
     } else if (/(?:^|\/)pyproject\.toml$/.test(filePath)) {
-      const name = /\[(?:project|tool\.poetry)\][^[]*?\bname\s*=\s*"([^"]+)"/s.exec(text)?.[1] ?? null;
+      const name = tomlName(text, 'project|tool\\.poetry')?.[1] ?? null;
       packages.push({ ecosystem: 'python', name, dir: normalizedDir, manifest: filePath });
     }
   }

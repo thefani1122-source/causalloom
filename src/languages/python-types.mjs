@@ -11,6 +11,8 @@
  *         ['c', callee]          callee(…), also `await callee(…)`
  *         ['s', object]          object[…]
  *         ['|', a, b]            a or b / a if … else b
+ *         ['t', a, b, …]         a tuple
+ *         ['i', object, index]   one element of an unpacked tuple
  *   evaluation (whole project): what a stored expression refers to: a function,
  *     a class, an instance of a class, a module, or something external.
  *
@@ -22,6 +24,7 @@
 import { namedChildren } from './treesitter.mjs';
 
 const MAX_EXPRESSION_DEPTH = 8;
+const OPERATORS = { '+': '__add__', '-': '__sub__', '*': '__mul__', '/': '__truediv__', '//': '__floordiv__', '%': '__mod__', '|': '__or__', '&': '__and__', '^': '__xor__', '@': '__matmul__' };
 
 export function expressionOf(node, depth = 0) {
   if (!node || depth > MAX_EXPRESSION_DEPTH) return null;
@@ -40,6 +43,15 @@ export function expressionOf(node, depth = 0) {
       return object && ['s', object];
     }
     case 'await': case 'parenthesized_expression': return expressionOf(namedChildren(node)[0], depth + 1);
+    case 'binary_operator': {
+      const left = expressionOf(node.childForFieldName('left'), depth + 1);
+      const method = OPERATORS[node.childForFieldName('operator')?.text];
+      return left && method ? ['c', ['a', left, method]] : null;
+    }
+    case 'tuple': case 'expression_list': {
+      const items = namedChildren(node);
+      return items.length > 1 && items.length <= 8 && !items.some(item => item.type === 'list_splat') ? ['t', ...items.map(item => expressionOf(item, depth + 1))] : null;
+    }
     case 'boolean_operator': {
       const left = expressionOf(node.childForFieldName('left'), depth + 1);
       const right = expressionOf(node.childForFieldName('right'), depth + 1);
@@ -55,7 +67,7 @@ export function expressionOf(node, depth = 0) {
   }
 }
 
-export const rootName = expression => { let current = expression; while (current && current[0] !== 'n') current = current[1]; return current?.[1] ?? null; };
+export const rootName = expression => { let current = expression; while (current && current[0] !== 'n') current = current.slice(1).find(Array.isArray); return current?.[1] ?? null; };
 
 const isNone = node => node?.type === 'none';
 
@@ -82,6 +94,7 @@ export class ScopeCollector {
 
   declareFunction(id, node) {
     const scope = this.functionScope(id);
+    if (node.parent?.type === 'decorated_definition') scope.decorators = namedChildren(node.parent).filter(child => child.type === 'decorator').map(child => expressionOf(namedChildren(child)[0]));
     const returns = node.childForFieldName('return_type')?.text;
     if (returns) scope.returns = returns;
     const parameters = node.childForFieldName('parameters');
@@ -127,7 +140,14 @@ export class ScopeCollector {
           if (attrs[name].length < 6) attrs[name].push({ ...binding, scope: scopeId });
           else attrs[name][5] = {};
         }
-      } else for (const name of targetNames(target)) this.#bind(scopeId, classId, name, {});
+      } else {
+        // a, b = value: each name is one element, when the value turns out to be a fixed-size tuple.
+        const source = binding.expr ? 'expr' : binding.iter ? 'iter' : binding.with ? 'with' : null;
+        const items = ['pattern_list', 'tuple_pattern', 'tuple'].includes(target?.type) ? namedChildren(target) : [];
+        const splat = items.findIndex(item => item.type === 'list_splat_pattern');
+        items.forEach((item, index) => { if (item.type === 'identifier') this.#bind(scopeId, classId, item.text, source && (splat < 0 || index < splat) ? { ...binding, index } : {}); });
+        for (const name of targetNames(target)) if (!items.some(item => item.type === 'identifier' && item.text === name)) this.#bind(scopeId, classId, name, {});
+      }
     };
     const valueBinding = value => { const expr = expressionOf(value); return expr ? { expr } : {}; };
     switch (node.type) {
@@ -199,6 +219,9 @@ function splitTop(text, separator) {
 
 const ITERABLES = /^(?:list|List|set|Set|frozenset|FrozenSet|tuple|Tuple|Sequence|MutableSequence|Iterable|Iterator|AsyncIterator|AsyncIterable|Generator|AsyncGenerator|Collection|deque|Deque)$/;
 
+const MAPPINGS = /^(?:dict|Dict|Mapping|MutableMapping|defaultdict|DefaultDict|OrderedDict|WeakValueDictionary)$/;
+const MAP_RESULTS = { get: 'value', pop: 'value', setdefault: 'value', values: 'values', keys: 'keys', items: 'items', copy: 'self' };
+
 /** Annotation text → { name } instance | { meta } class object | { iter } | null when it names several types. */
 export function parseAnnotation(text) {
   let value = String(text ?? '').trim().replace(/^['"]|['"]$/g, '').trim();
@@ -215,8 +238,10 @@ export function parseAnnotation(text) {
   if (['Annotated', 'Final', 'ClassVar', 'Required', 'NotRequired', 'Awaitable'].includes(head)) return parseAnnotation(args[0]);
   if (head === 'Coroutine') return parseAnnotation(args.at(-1));
   if (head === 'type' || head === 'Type') { const inner = parseAnnotation(args[0]); return inner?.name ? { meta: inner.name } : null; }
+  if (head === 'Callable') return { callable: args.at(-1) };
+  if (MAPPINGS.test(head)) return args.length === 2 ? { map: args } : null;
   if (ITERABLES.test(head)) {
-    if (/^tuple$/i.test(head) && args.length > 1 && args[1] !== '...') return null;
+    if (/^tuple$/i.test(head) && args.length > 1 && args[1] !== '...') return { tuple: args };
     return { iter: args[0] };
   }
   return { name: generic[1] }; // Generic[T] class of the project
@@ -225,7 +250,8 @@ export function parseAnnotation(text) {
 /**
  * Evaluates stored expressions against the whole project.
  * Values: { kind: 'class', id } the class object; { kind: 'instance', id }; { kind: 'function', id, self };
- *         { kind: 'module', file }; { kind: 'external' }; { kind: 'iter', of }; { kind: 'super', id }; null unknown.
+ *         { kind: 'module', file }; { kind: 'external' }; { kind: 'iter', of }; { kind: 'super', id }; null unknown;
+ *         { kind: 'tuple', of }; { kind: 'map', of }; { kind: 'callable', of }; { kind: 'builtin', … } a method of a built-in container.
  */
 export class TypeEvaluator {
   constructor({ scopesOf, symbolsById, membersOf, findMember, classBases, lookupModuleName, exportOf, resolveSubmodule, bindingOfImport, fixture = () => null }) {
@@ -277,14 +303,55 @@ export class TypeEvaluator {
   fromSymbol(symbol, self = null) {
     if (symbol.kind === 'class') return { kind: 'class', id: symbol.id };
     if (symbol.kind === 'getter') return this.returnType(symbol, self);
-    if (['function', 'method', 'constructor'].includes(symbol.kind)) return { kind: 'function', id: symbol.id, self };
+    if (['function', 'method', 'constructor'].includes(symbol.kind)) return (symbol.kind !== 'constructor' && this.decorated(symbol)) || { kind: 'function', id: symbol.id, self };
     if (symbol.kind === 'variable') return this.#guard(`v:${symbol.id}`, () => this.union(this.scopesOf(symbol.file)?.module[symbol.name], symbol.file, null));
     if (symbol.kind === 'field') return this.attribute(symbol.container, symbol.name);
     return null;
   }
 
+  /**
+   * What a decorator turns a function into, when that is declared to be an
+   * object of the project (`@group() def cli()` makes cli a Group). Null when
+   * the result is still the function or is not known.
+   */
+  decorated(symbol) {
+    const decorators = this.scopesOf(symbol.file)?.functions[symbol.id]?.decorators;
+    if (!decorators?.length || this.decoratorDepth > 3) return null;
+    return this.#guard(`d:${symbol.id}`, () => {
+      this.decoratorDepth = (this.decoratorDepth ?? 0) + 1;
+      try {
+        const around = this.symbolsById.get(symbol.container);
+        const outer = this.evaluate(decorators[0], symbol.file, around?.kind === 'module' ? null : around);
+        let options = outer?.kind === 'function' ? this.returnOptions(outer) : outer ? [outer] : [];
+        // `@group()` was already called once: what is left is a callable that takes the function.
+        if (decorators[0]?.[0] === 'c') { const callee = this.evaluate(decorators[0][1], symbol.file, around?.kind === 'module' ? null : around); options = callee?.kind === 'function' ? this.returnOptions(callee) : []; options = options.filter(item => item?.kind === 'callable'); if (!options.length) return null; }
+        const results = options.flatMap(item => item?.kind === 'callable' ? splitTop(item.of, '|').map(part => this.annotation(part, item.file, item.scope, item.self)) : [item]).filter(item => item?.kind === 'instance');
+        const ids = new Set(results.map(item => item.id));
+        return ids.size === 1 ? { kind: 'instance', id: results[0].id } : null;
+      } finally { this.decoratorDepth--; }
+    });
+  }
+
+  /** Every alternative of a declared return type. */
+  returnOptions(value) {
+    const symbol = this.symbolsById.get(value.id);
+    const returns = this.scopesOf(symbol.file)?.functions[symbol.id]?.returns;
+    return returns ? splitTop(returns.replace(/^['"]|['"]$/g, ''), '|').map(part => this.annotation(part, symbol.file, symbol, value.self)) : [];
+  }
+
   /** One value when every informative binding agrees; otherwise unknown. */
-  union(bindings, file, scope) {
+  union(bindings, file, scope, name = null) {
+    // x = x.next(): find the type from the other bindings, then check that this one keeps it.
+    const own = name === null ? [] : (bindings ?? []).filter(binding => binding.expr && rootName(binding.expr) === name);
+    if (own.length && own.length < bindings.length) {
+      const base = this.union(bindings.filter(binding => !own.includes(binding)), file, scope);
+      if (base?.kind !== 'instance' || this.assumed) return null;
+      const memo = this.memo;
+      this.memo = new Map();
+      this.assumed = { name, scope, value: base };
+      try { return own.every(binding => { const value = this.fromStored(binding, file, scope); return value?.kind === base.kind && value.id === base.id; }) ? { kind: base.kind, id: base.id } : null; }
+      finally { this.memo = memo; this.assumed = null; }
+    }
     let result = null;
     for (const binding of bindings ?? []) {
       if (binding.none) continue;
@@ -297,11 +364,21 @@ export class TypeEvaluator {
     return result;
   }
 
-  fromStored(binding, file, scope) {
+  fromStored({ index, ...binding }, file, scope) {
+    return index === undefined ? this.fromWhole(binding, file, scope) : this.element(this.fromWhole(binding, file, scope), index);
+  }
+
+  /** Element `index` of a fixed-size tuple. */
+  element(value, index) {
+    if (value?.kind === 'tuple') return value.values ? value.values[index] ?? null : this.annotation(value.of[index], value.file, value.scope, value.self);
+    return value?.kind === 'external' ? value : null;
+  }
+
+  fromWhole(binding, file, scope) {
     if (binding.ann) return this.annotation(binding.ann, file, scope);
     if (binding.import) return this.fromBinding(this.bindingOfImport(binding.import, file));
     if (binding.expr) return this.evaluate(binding.expr, file, scope);
-    if (binding.iter) { const value = this.evaluate(binding.iter, file, scope); return value?.kind === 'iter' ? this.annotation(value.of, value.file, value.scope, value.self) : value?.kind === 'external' ? value : null; }
+    if (binding.iter) { const value = this.evaluate(binding.iter, file, scope); return value?.kind === 'iter' ? this.annotation(value.of, value.file, value.scope, value.self) : value?.kind === 'map' ? this.annotation(value.of[0], value.file, value.scope, value.self) : value?.kind === 'external' ? value : null; }
     if (binding.with) return this.entered(this.evaluate(binding.with, file, scope));
     return null;
   }
@@ -320,6 +397,7 @@ export class TypeEvaluator {
     const parsed = parseAnnotation(text);
     if (!parsed) return null;
     if (parsed.iter) return { kind: 'iter', of: parsed.iter, file, scope, self };
+    for (const kind of ['tuple', 'map', 'callable']) if (parsed[kind]) return { kind, of: parsed[kind], file, scope, self };
     const dotted = parsed.name ?? parsed.meta;
     if (/(?:^|\.)Self$/.test(dotted)) {
       const cls = self?.id ?? this.enclosingClass(scope)?.id;
@@ -395,6 +473,7 @@ export class TypeEvaluator {
         const object = this.evaluate(first, file, scope);
         if (!object) return null;
         if (object.kind === 'external') return object;
+        if (['iter', 'map', 'tuple'].includes(object.kind)) return { kind: 'builtin', container: object, attr };
         if (object.kind === 'module') return this.fromBinding(this.exportOf(object.file, attr) ?? this.resolveSubmodule(object.file, attr));
         const member = this.memberSymbol(object, attr);
         const self = object.kind === 'instance' || object.kind === 'class' ? { kind: 'instance', id: object.id } : null;
@@ -407,18 +486,39 @@ export class TypeEvaluator {
         if (callee?.kind === 'class') return { kind: 'instance', id: callee.id, exact: true };
         if (callee?.kind === 'function') return this.returnType(this.symbolsById.get(callee.id), callee.self);
         if (callee?.kind === 'instance') { const call = this.findMember(this.symbolsById.get(callee.id), '__call__'); return call ? this.returnType(call, callee) : null; }
+        if (callee?.kind === 'callable') return this.annotation(callee.of, callee.file, callee.scope, callee.self);
+        if (callee?.kind === 'builtin') return this.builtinResult(callee);
         return callee?.kind === 'external' ? callee : null;
       }
+      if (tag === 't') return { kind: 'tuple', values: expression.slice(1).map(item => this.evaluate(item, file, scope)) };
       if (tag === 's') {
         const object = this.evaluate(first, file, scope);
+        if (object?.kind === 'map') return this.annotation(object.of[1], object.file, object.scope, object.self);
         return object?.kind === 'iter' ? this.annotation(object.of, object.file, object.scope, object.self) : object?.kind === 'external' ? object : null;
       }
       return null;
     });
   }
 
+  /** What a method of a dict or list returns, as far as its element type says. */
+  builtinResult({ container, attr }) {
+    const { file, scope, self } = container;
+    if (container.kind === 'iter') return attr === 'pop' ? this.annotation(container.of, file, scope, self) : attr === 'copy' ? container : null;
+    if (container.kind !== 'map') return null;
+    const [key, value] = container.of;
+    switch (Object.hasOwn(MAP_RESULTS, attr) ? MAP_RESULTS[attr] : null) {
+      case 'value': return this.annotation(value, file, scope, self);
+      case 'values': return { kind: 'iter', of: value, file, scope, self };
+      case 'keys': return { kind: 'iter', of: key, file, scope, self };
+      case 'items': return { kind: 'iter', of: `tuple[${key}, ${value}]`, file, scope, self };
+      case 'self': return container;
+      default: return null;
+    }
+  }
+
   name(name, file, scope) {
     const local = this.localBinding(name, scope);
+    if (this.assumed?.name === name && local?.scope?.id === this.assumed.scope?.id) return this.assumed.value;
     if (!local) return this.fromBinding(this.lookupModuleName(file, name));
     if (local.nested) return this.fromSymbol(local.nested);
     if (local.param) {
@@ -431,6 +531,6 @@ export class TypeEvaluator {
       const provider = this.fixture(name, file);
       return provider && provider.id !== local.scope.id ? this.fixtureValue(provider) : null;
     }
-    return this.union(local.bindings, file, local.scope);
+    return this.union(local.bindings, file, local.scope, name);
   }
 }

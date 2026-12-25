@@ -618,7 +618,7 @@ function resolveAll(localFacts, { packages } = {}) {
 
 const rustAdapter = {
   id: 'rust-tree-sitter',
-  version: '1.1.0',
+  version: '1.1.1',
   languages: [LANGUAGE],
   extensions: ['.rs'],
   capabilities: {

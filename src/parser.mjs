@@ -152,7 +152,11 @@ export function createProject(files, reuse = {}) {
       const cached = sourceFileCache.get(filePath);
       if (cached && cached.hash === hashOf(filePath)) return cached.sourceFile;
     }
-    const sourceFile = ts.createSourceFile(fileName, content, languageVersion, true, scriptKindFor(filePath));
+    let sourceFile = ts.createSourceFile(fileName, content, languageVersion, true, scriptKindFor(filePath));
+    // In a file without imports or exports, `declare module 'x'` replaces x for the whole program, even when x is a
+    // package of this repository. Such a file is meant to add to x: read it as a module, which TypeScript merges.
+    const replacesProjectModule = !ts.isExternalModule(sourceFile) && sourceFile.statements.some(item => ts.isModuleDeclaration(item) && ts.isStringLiteral(item.name) && virtualToPath.has(pathToVirtual.get(resolver.resolve(item.name.text, filePath).resolved)));
+    if (replacesProjectModule) sourceFile = ts.createSourceFile(fileName, `${content}${content.endsWith('\n') ? '' : ' /**/ '}export {};`, languageVersion, true, scriptKindFor(filePath));
     sourceFileCache?.set(filePath, { hash: hashOf(filePath), sourceFile });
     return sourceFile;
   };

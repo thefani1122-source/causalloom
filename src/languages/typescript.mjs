@@ -21,7 +21,7 @@ import {
 import { TsModuleResolver } from './ts-resolution.mjs';
 import { extractPropertyDecls, propertyRefCollector } from './ts-properties.mjs';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 
 const isFunctionInitializer = node => !!node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
 const hasModifier = (node, kind) => !!ts.canHaveModifiers?.(node) && (ts.getModifiers(node) ?? []).some(modifier => modifier.kind === kind);

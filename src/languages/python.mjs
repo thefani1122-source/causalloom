@@ -129,6 +129,15 @@ function signatureOf(node, content) {
   return normalizeSignature(content.slice(node.startIndex, end).replace(/:\s*$/, ''));
 }
 
+/** In `if TYPE_CHECKING:` (not its else branch): the definition that annotations refer to. */
+function underTypeChecking(node) {
+  for (let current = node; current.parent; current = current.parent) {
+    if (current.parent.type === 'if_statement') return /(?:^|\.)TYPE_CHECKING$/.test(current.parent.childForFieldName('condition')?.text ?? '') && current.parent.childForFieldName('consequence')?.id === current.id;
+    if (['function_definition', 'class_definition'].includes(current.parent.type)) return false;
+  }
+  return false;
+}
+
 function readAll(moduleNode) {
   // __all__ = ['a', 'b'] at module level: the declared public interface.
   for (const statement of namedChildren(moduleNode)) {
@@ -164,7 +173,7 @@ function extract(filePath, content, adapter) {
       const symbol = {
         id: symbolId(LANGUAGE, filePath, qualifiedName, kind, nextOrdinal(qualifiedName, kind)), name, qualifiedName, kind, language: LANGUAGE, file: filePath,
         ...spanOfNode(outer), container: container.id, exported, visibility: name.startsWith('__') && !name.endsWith('__') ? 'private' : name.startsWith('_') && !name.endsWith('__') ? 'protected-convention' : 'public',
-        bodyHash: textHash(outer.text), ...extra
+        bodyHash: textHash(outer.text), ...(isTopLevel && underTypeChecking(outer) ? { typeChecking: true } : {}), ...extra
       };
       facts.symbols.push(symbol);
       symbolsById.set(symbol.id, symbol);
@@ -359,7 +368,7 @@ function resolveAll(localFacts, { packages = [] } = {}) {
     const names = new Map();
     for (const symbol of facts.symbols) {
       symbolsById.set(symbol.id, symbol);
-      if (symbol.container === facts.symbols[0].id && symbol.kind !== 'module') names.set(symbol.name, symbol);
+      if (symbol.container === facts.symbols[0].id && symbol.kind !== 'module' && !names.get(symbol.name)?.typeChecking) names.set(symbol.name, symbol);
     }
     topLevel.set(filePath, names);
   }
@@ -576,7 +585,7 @@ function resolveAll(localFacts, { packages = [] } = {}) {
         if (value?.kind === 'function') result = { to: value.id, resolution: RESOLUTION.RESOLVED, method: 'python-inferred-type' };
         else if (value?.kind === 'class') result = { to: callableTarget(symbolsById.get(value.id)).id, resolution: RESOLUTION.RESOLVED, method: 'python-inferred-type' };
         else if (value?.kind === 'instance') { const target = findMember(symbolsById.get(value.id), '__call__'); if (target) result = { to: target.id, resolution: RESOLUTION.RESOLVED, method: 'python-inferred-type' }; }
-        else if (value?.kind === 'external') result = { resolution: RESOLUTION.EXTERNAL, method: 'python-inferred-external' };
+        else if (value?.kind === 'external' || value?.kind === 'builtin') result = { resolution: RESOLUTION.EXTERNAL, method: 'python-inferred-external' };
         else if (types.localBinding(rootName(fx), owner)) result = { resolution: RESOLUTION.UNRESOLVED, method: 'python-local-binding' };
       }
       facts.calls.push({ ...site, ...result, evidence: EVIDENCE.HEURISTIC });
@@ -608,7 +617,7 @@ function resolveAll(localFacts, { packages = [] } = {}) {
 
 const pythonAdapter = {
   id: 'python-tree-sitter',
-  version: '1.1.0',
+  version: '1.2.0',
   languages: [LANGUAGE],
   extensions: ['.py', '.pyi'],
   capabilities: {
