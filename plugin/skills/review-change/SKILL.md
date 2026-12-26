@@ -6,15 +6,21 @@ argument-hint: "[base branch or commit] [focus]"
 
 Review request: $ARGUMENTS
 
-Goal: the defects a user would hit, each with a concrete trigger. Not style, naming or missing tests.
+Goal: the defects a user would run into, each with a concrete trigger. One reading of a change finds only some of its bugs, and which ones varies from reading to reading. So several independent readings come first, and a strict check second.
 
-1. **Read the change whole.** Call `review` (pass `base` if one was given) and every further page it announces. It prints each changed function in full, what was removed, the lines that call it, siblings that were not changed, and CHECK notes. Read the commit message or description for the intent.
-2. **Go block by block and write down candidates.** For every numbered block ask:
-   - Which input breaks each new condition, early return, loop, conversion or default? Try empty, missing, zero, first, last, the root or boundary value, duplicates, other letter case, other type, a second call, state restored from an earlier session, another option switched on, another platform or directory.
-   - What did the removed lines do, and what does it now?
-   - Do the callers shown pass something the new code mishandles, or rely on something it no longer does?
-   - Do siblings handle a case, option or error that this code does not? Does the same change belong in them too?
-   - Every CHECK note is a candidate until you have looked at it.
-3. **Second look.** Return to the blocks that produced nothing and to code the change relies on but does not touch. Use `explain` or `trace` for a function you need to see.
-4. **Try to refute each candidate** by reading the lines involved. Drop it only when a line you can quote refutes it. "Unlikely" and "probably intended" do not. If you may run code, reproduce it with the smallest script or test; say whether you did.
-5. **Report** at most five findings unless asked for more, ordered by how soon a real user runs into them: file and line, trigger, expected and actual behaviour. Then say in one line what you did not check. Do not modify files.
+## 1. Four independent readings
+
+Start four `bug-finder` agents at the same time, one per focus. Give each the base to compare against (none means the default branch) and its focus, nothing else; do not share findings between them. If you can choose their model, a small, cheap one is enough. Without subagents, make the four readings yourself, one after the other, and write down the candidates of each before starting the next.
+
+- **Inputs**: for each new condition, loop, conversion, default and early return, the input that breaks it: empty, missing, zero, first, last, root or boundary value, duplicates, other letter case, other type or encoding.
+- **Lost behaviour**: what the removed and replaced lines did, whether something still does it, and whether every caller still gets what it relies on.
+- **Neighbours**: siblings, options, lists, templates, configuration and platforms that need the same change or that this code should respect and does not; helpers it relies on that were written for another case.
+- **State and sequence**: a second call, repeated or overlapping use, shared or reused objects, cleanup after an error, order of events, cached or saved state, and whether the change does what its description says from start to end.
+
+## 2. Check
+
+Collect all candidates and merge duplicates. For each one, read the code it names, including what it calls and who calls it (`explain`, `trace`), and try to refute it. Refuted means: a line you can quote shows that the trigger cannot happen or that the result is right. "Unlikely", "probably intended" and "it was already like that, but is now reached more often" do not refute it. If you may run code, reproduce it with the smallest script or test.
+
+## 3. Report
+
+At most five findings unless asked for more. First: wrong results, crashes and lost data in ordinary use of what the change is for. Last: rare platforms, theoretical races, performance. Several readings naming the same thing counts in its favour. For each: file and line, trigger, expected and actual behaviour, and whether you reproduced it. Then one line on what was not checked. Do not modify files.
