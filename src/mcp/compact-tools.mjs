@@ -4,7 +4,7 @@
  *   outline   where things are: repository, directory, file, or search by words
  *   explain   everything needed to understand one symbol, in one call
  *   trace     who reaches a symbol, what it reaches, or how A reaches B
- *   changes   what a diff changed and which unchanged code it affects
+ *   review    a change with everything needed to judge it: whole functions, callers, siblings, deviations
  *
  * Symbols are named the way people name them (`Class.method`, `file.ts:name`,
  * `file.ts:42`), never by opaque ids. Each answer is complete for its question
@@ -13,7 +13,8 @@
  * `?`; call sites the analysis could not resolve are counted, not hidden.
  */
 import { CALLABLE_KINDS, RESOLUTION, TYPE_KINDS } from '../languages/contract.mjs';
-import { WORKTREE } from '../change/git-revisions.mjs';
+import { defaultBase, WORKTREE } from '../change/git-revisions.mjs';
+import { reviewDossier } from '../change/dossier.mjs';
 
 const string = (description, maxLength = 400) => ({ type: 'string', description, maxLength });
 const tool = (name, title, description, properties, required = []) => ({
@@ -42,14 +43,16 @@ export const COMPACT_TOOLS = [
     path: string('Only list results under this path.'),
     tests: { type: 'boolean', description: 'List test code too (default false: only counted).' }
   }, ['symbol']),
-  tool('changes', 'Review a change', 'What a diff changed and what it can break: changed symbols, unchanged callers of changed signatures, references left to removed or renamed fields and functions, and async/await behaviour changes. Default: working tree against the merge base with the default branch.', {
-    base: string('Base revision (default: origin/HEAD, main or master).'),
-    head: string('Head revision (default: working tree).')
+  tool('review', 'Review a change', 'Start every code review, and every check of your own finished change, here. One call returns each changed function in full with the change marked, the conditions it removed, the actual lines that call it, parallel implementations that were not changed, and CHECK notes where the change departs from the rest of the repository. Replaces git diff plus opening the files. Default: everything on this branch, committed or not, against the default branch.', {
+    base: string('Base revision, e.g. main or HEAD~1 (default: the default branch; the last commit when there is nothing beyond it).'),
+    head: string('Head revision (default: working tree).'),
+    path: string('Only this file or directory.'),
+    page: { type: 'integer', minimum: 1, maximum: 50, description: 'Next part of a large change.' }
   })
 ];
 export const COMPACT_TOOL_NAMES = new Set(COMPACT_TOOLS.map(item => item.name));
 
-export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a type-aware index of this repository (TypeScript/JavaScript through the TypeScript compiler; Python and Rust through type inference). Use trace for who calls / what is affected / how does A reach B, explain to understand a symbol, outline to find code, changes to review a diff. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep; calls it could not resolve are listed as such, check those. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
+export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a type-aware index of this repository (TypeScript/JavaScript through the TypeScript compiler; Python and Rust through type inference). Use trace for who calls / what is affected / how does A reach B, explain to understand a symbol, outline to find code, review to review a diff or check a finished change. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep; calls it could not resolve are listed as such, check those. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
 
 const MAX_ROWS = 220;
 const MAX_SOURCE_LINES = 220;
@@ -64,7 +67,7 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` :
 const lineList = (lines, max = 8) => { const all = [...new Set(lines)].sort((a, b) => a - b); return `${all.slice(0, max).map(line => `:${line}`).join(',')}${all.length > max ? ` +${all.length - max}` : ''}`; };
 
 export function validateCompactArgs(name, raw) {
-  const definition = COMPACT_TOOLS.find(item => item.name === name);
+  const definition = COMPACT_TOOLS.find(item => item.name === (name === 'changes' ? 'review' : name));
   if (!definition) throw new Error(`Unknown CausalLoom tool: ${name}`);
   const args = raw ?? {};
   if (typeof args !== 'object' || Array.isArray(args)) throw new Error('arguments must be an object.');
@@ -88,6 +91,7 @@ export class CompactTools {
   constructor(engine) { this.engine = engine; }
 
   async call(name, args, { signal } = {}) {
+    if (name === 'review') return this.review(args);
     if (name === 'changes') return this.changes(args);
     const index = await this.engine.refresh({ signal });
     try { return await this[name](index, args); }
@@ -524,8 +528,15 @@ export class CompactTools {
 
   // -- changes --------------------------------------------------------------
 
+  async review({ base, head, path, page }) {
+    const { changeSet, index } = await this.engine.changeSet({ base: base ?? (head ? undefined : defaultBase(this.engine.root)), head: head ?? WORKTREE });
+    if (!changeSet.summary.files) return `No changes between ${changeSet.comparison.base?.ref ?? 'the base'} and ${changeSet.comparison.head?.ref === WORKTREE ? 'the working tree' : changeSet.comparison.head?.ref}.`;
+    return reviewDossier({ engine: this.engine, root: this.engine.root, changeSet, index, view: this, path, page });
+  }
+
+  /** The short form: names only, no code. Kept for the command line. */
   async changes({ base, head }) {
-    const { changeSet, index } = await this.engine.changeSet({ base, head: head ?? WORKTREE });
+    const { changeSet, index } = await this.engine.changeSet({ base: base ?? (head ? undefined : defaultBase(this.engine.root)), head: head ?? WORKTREE });
     const { summary, comparison } = changeSet;
     const out = [];
     if (!summary.files) return `No changes between ${comparison.base?.ref ?? 'the base'} and ${comparison.head?.ref === WORKTREE ? 'the working tree' : comparison.head?.ref}.`;

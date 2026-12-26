@@ -5,7 +5,7 @@ import process from 'node:process';
 import { analyzeFiles, explainFunction } from './index.mjs';
 import { planReviewIntent } from './review-intent.mjs';
 import { gitReviewState, loadWorkspace } from './workspace.mjs';
-import { COMPACT_COMMANDS, COMPACT_USAGE, runCompactCommand } from './cli-compact.mjs';
+import { COMPACT_COMMANDS, COMPACT_USAGE, runCompactCommand, sourceToEffectReview } from './cli-compact.mjs';
 import { INTEL_COMMANDS, INTEL_USAGE, runIntelCommand } from './cli-intel.mjs';
 
 function lineIsAdded(ranges, line) {
@@ -51,7 +51,7 @@ if (command === 'mcp') {
 else if (command === 'config') {
   try { (await import('./cli-config.mjs')).runConfigCommand(process.argv[3]); }
   catch (error) { console.error(error.message); process.exitCode = 2; }
-} else if (COMPACT_COMMANDS.has(command)) {
+} else if (COMPACT_COMMANDS.has(command) && !sourceToEffectReview(command, process.argv.slice(3))) {
   try { await runCompactCommand(command, process.argv.slice(3)); }
   catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 2; }
 } else if (INTEL_COMMANDS.has(command)) {

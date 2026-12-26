@@ -16,7 +16,7 @@ Pick the tool by the question. One call usually answers it.
 | How does A end up calling B? | `trace {symbol: "A", to: "B"}` |
 | Where is the code for …? | `outline {query: "words you know"}` |
 | What is in this repository, folder or file? | `outline {}` or `outline {path: "src/core"}` |
-| What did this branch change, what does it affect? | `changes {}` |
+| Review a change, or check my own finished work | `review {}` |
 
 Name symbols as `Class.method`, `function`, `path/file.ts:name` or `path/file.ts:42`. If a name fits several symbols, the answer lists them with their files; ask again with one of those.
 
@@ -32,4 +32,4 @@ Name symbols as `Class.method`, `function`, `path/file.ts:name` or `path/file.ts
 
 Strings, comments, configuration, log messages, SQL, templates, and languages other than the four above. Calls made through `eval`, reflection or generated code are not in the graph.
 
-Without MCP, the same answers come from the command line: `causalloom trace X --depth 3`, `causalloom symbol X`, `causalloom outline`, `causalloom changes`.
+Without MCP, the same answers come from the command line: `causalloom trace X --depth 3`, `causalloom symbol X`, `causalloom outline`, `causalloom review`.

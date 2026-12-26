@@ -118,7 +118,7 @@ test('the MCP server serves four small tools by default, as text, and negotiates
     assert.equal(init.result.protocolVersion, '2024-11-05');
     assert.ok(init.result.instructions.length < 1200);
     const { result: { tools } } = await server.request('tools/list', {});
-    assert.deepEqual(tools.map(item => item.name), ['outline', 'explain', 'trace', 'changes']);
+    assert.deepEqual(tools.map(item => item.name), ['outline', 'explain', 'trace', 'review']);
     assert.ok(JSON.stringify(tools).length < 5000, `tool definitions stay small: ${JSON.stringify(tools).length}`);
     const { result } = await server.request('tools/call', { name: 'trace', arguments: { symbol: 'MemoryStore.save' } });
     assert.equal(result.isError, false);
@@ -145,5 +145,5 @@ test('an unknown protocol version is answered with one the server speaks', async
 
 test('instructions and descriptions name only tools that exist', () => {
   const names = new Set(COMPACT_TOOLS.map(item => item.name));
-  for (const name of ['trace', 'explain', 'outline', 'changes']) { assert.ok(names.has(name)); assert.ok(COMPACT_INSTRUCTIONS.includes(name)); }
+  for (const name of ['trace', 'explain', 'outline', 'review']) { assert.ok(names.has(name)); assert.ok(COMPACT_INSTRUCTIONS.includes(name)); }
 });

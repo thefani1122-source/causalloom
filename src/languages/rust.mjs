@@ -371,6 +371,8 @@ function resolveAll(localFacts, { packages } = {}) {
   let lookupPath;
   /** Turn a path written in (crateKey, module) into an absolute one, or name the external crate. */
   const absolutize = (crateKey, fileModPath, scope, segments, depth = 0) => {
+    // `::name::item` starts at a crate, whatever the module has in scope.
+    if (segments[0] === '' || segments[0] === undefined) return crateNames.has(segments[1]) ? { crate: segments[1], segments: segments.slice(2) } : { external: segments[1] || '?' };
     const [first, ...rest] = segments;
     const base = [...fileModPath, ...scope];
     if (first === 'crate') return { crate: crateKey, segments: rest };

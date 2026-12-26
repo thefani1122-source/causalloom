@@ -798,7 +798,7 @@ test('MCP server exposes native read-only review tools and returns a fresh struc
     assert.equal(initialized.result.serverInfo.name, 'causalloom');
     assert.ok(initialized.result.capabilities.tools);
     const listed = await request(2, 'tools/list');
-    const names = listed.result.tools.map(tool => tool.name).filter(name => !['outline', 'explain', 'trace', 'changes'].includes(name)); // compact tools: compact.test.mjs
+    const names = listed.result.tools.map(tool => tool.name).filter(name => !['outline', 'explain', 'trace', 'review'].includes(name)); // compact tools: compact.test.mjs
     assert.deepEqual(names.slice(0, 6), ['review_repository', 'inspect_repository', 'list_causal_candidates', 'read_source_evidence', 'explain_function', 'investigate_finding']);
     assert.deepEqual(names.slice(6), ['repository_overview', 'find_symbols', 'symbol_relations', 'read_source', 'analyze_change', 'list_changes', 'change_impact', 'get_context', 'investigate', 'record_hypothesis', 'review_coverage']);
     const review = await request(3, 'tools/call', { name: 'review_repository', arguments: { request: 'review the entire repository', scope: 'repo' } });
