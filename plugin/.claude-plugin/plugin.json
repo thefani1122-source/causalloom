@@ -1,7 +1,7 @@
 {
   "name": "causalloom",
-  "version": "0.6.0",
-  "description": "Code understanding for agents: who calls this, what does it reach, what does this change break. Answers come from a type-aware index of TypeScript, JavaScript, Python and Rust instead of repeated text search.",
+  "version": "0.7.0",
+  "description": "Code review and code understanding for agents: independent readings that find bugs in a change, who calls this, what does it reach, what does this change break. Answers come from a type-aware index of TypeScript, JavaScript, Python and Rust instead of repeated text search.",
   "author": { "name": "CausalLoom" },
   "repository": "https://github.com/thefani1122-source/causalloom",
   "license": "MIT",

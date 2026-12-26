@@ -5,9 +5,9 @@ CausalLoom has already resolved this repository's calls (TypeScript, JavaScript,
 - `trace {symbol}`: who calls this; `depth: 3` for what a change can affect; `direction: "callees"` for what it runs; `to` for how one function reaches another.
 - `explain {symbol}`: source, callers, callees, hierarchy and tests of one function or class.
 - `outline {}`, `{path}` or `{query}`: find code.
-- `changes {base}`: what a diff changed and the untouched code it affects.
+- `review {base}`: a change with whole functions, removed conditions, callers, unchanged siblings and CHECK notes. For a review, read it several times with a different focus each time (inputs, lost behaviour, neighbours, state and sequence), collect candidates, then try to refute each one.
 
-Calls listed as not resolved need a look at the source. Use text search for strings, comments, configuration and other languages. Without MCP, the command line gives the same answers: `trace`, `symbol`, `outline`, `changes`.
+Calls listed as not resolved need a look at the source. Use text search for strings, comments, configuration and other languages. Without MCP, the command line gives the same answers: `trace`, `symbol`, `outline`, `review`.
 
 The rest of this file is the longer review protocol. It needs the server to be started with `--tools=all`.
 

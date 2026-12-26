@@ -3,7 +3,7 @@ description: Review a pull request or branch with CausalLoom's change analysis, 
 argument-hint: [base branch, default origin/main] [focus, optional]
 ---
 
-These steps use the review tools: start the server with `--tools=all`. With the default four tools, use `changes` and `trace` instead.
+These steps use the review tools: start the server with `--tools=all`. With the default four tools, use `review` and `trace` instead.
 
 Base and focus: $ARGUMENTS
 

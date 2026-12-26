@@ -1,15 +1,15 @@
 # Agent integrations
 
-CausalLoom runs as an MCP server over stdio. By default it serves four read-only tools: `trace`, `explain`, `outline` and `changes`. It needs Node.js 20.19 or newer. `plugin/dist` is self-contained, so nothing has to be installed.
+CausalLoom runs as an MCP server over stdio. By default it serves four read-only tools: `trace`, `explain`, `outline` and `review`. It needs Node.js 20.19 or newer. `plugin/dist` is self-contained, so nothing has to be installed.
 
 ## Set-up by agent
 
 | Agent | How |
 |---|---|
-| Claude Code | The plugin: `claude plugin marketplace add thefani1122-source/causalloom`, then `claude plugin install causalloom@causalloom`. It brings the server and two skills, `code-graph` and `review-change`. |
+| Claude Code | The plugin: `claude plugin marketplace add thefani1122-source/causalloom`, then `claude plugin install causalloom@causalloom`. It brings the server and two skills, `code-graph` and `review-change`, and the `bug-finder` agent the review uses. |
 | Codex, Cursor, VS Code, Gemini CLI, opencode | Clone the repository and run `node plugin/dist/causalloom.mjs config <agent>`, with `codex`, `cursor`, `vscode`, `gemini` or `opencode`. It prints the block and names the file it belongs in; it changes nothing itself. |
 | Any other MCP client | `node plugin/dist/causalloom.mjs config json` |
-| Agents without MCP | Let them run `node …/causalloom.mjs trace\|symbol\|outline\|changes`, and copy [codex/AGENTS.md](./codex/AGENTS.md) into the instructions they read. |
+| Agents without MCP | Let them run `node …/causalloom.mjs trace\|symbol\|outline\|review`, and copy [codex/AGENTS.md](./codex/AGENTS.md) into the instructions they read. |
 
 Tested here: the Claude Code plugin, installed from a marketplace and used in a session, and the MCP protocol itself with both `initialize` and `server/discover` clients. The configurations for the other agents follow their documented formats but were not run in those agents.
 

@@ -40,7 +40,7 @@ node plugin/dist/causalloom.mjs config codex
 
 `config` knows `claude`, `codex`, `cursor`, `vscode`, `gemini`, `opencode`, and `json` for anything else that speaks MCP over stdio. See [integrations/README.md](./integrations/README.md).
 
-**Command line**, for agents without MCP and for people: `outline`, `symbol`, `trace`, `changes`, with the same answers.
+**Command line**, for agents without MCP and for people: `outline`, `symbol`, `trace`, `review`, with the same answers.
 
 ```bash
 node plugin/dist/causalloom.mjs trace Client.send --depth 3 --root ../httpx
@@ -53,15 +53,29 @@ node plugin/dist/causalloom.mjs trace Client.send --depth 3 --root ../httpx
 | `trace` | Who calls this, up to 8 levels? What does it reach? How does A end up calling B? |
 | `explain` | What is this function or class: source, callers, callees, hierarchy, tests, in one call |
 | `outline` | What is in this repository, folder or file? Where is the code for these words? |
-| `changes` | What did this diff change, and which code outside it is affected? |
+| `review` | A change with everything needed to judge it: whole functions, what was removed, the lines that call them, siblings left unchanged, and CHECK notes where it departs from the rest of the code |
 
 Name symbols the way you would say them: `Class.method`, `path/file.ts:name`, `path/file.ts:42`. If a name fits several symbols, the answer lists them.
 
 Answers separate what is known from what is not: `?` marks a call through an interface or base method, and calls that could not be resolved are listed as such.
 
+## Reviewing changes
+
+In Claude Code, ask for a review or run `/causalloom:review-change`. Four `bug-finder` agents read the change independently, each with its own focus (inputs, lost behaviour, neighbours, state and sequence). Then every candidate is checked against the code, and at most five findings are reported.
+
+Measured on 36 real pull requests that introduced a bug, from 24 repositories not used during development, with a small model:
+
+| | Bugs caught | Cost per review |
+|---|---|---|
+| One reading, search only | 13 of 36 | $0.007 |
+| Four readings and a checker, search only | 18 of 36 | $0.037 |
+| The `review-change` skill | **20 of 36** | $0.040 |
+
+The gain comes mainly from independent readings and the check. That CausalLoom's tools add bugs on top of that is not shown: 20 against 18 is within chance. The skill uses about 6.7 times the tokens of one reading, and whether its other findings are correct was not measured. Details: [docs/verification-2026-12-26-review.md](./docs/verification-2026-12-26-review.md).
+
 ## Does it help? What was measured
 
-Full method, numbers and caveats: [docs/verification-2026-12-25.md](./docs/verification-2026-12-25.md).
+This part is about understanding code, not reviewing it. Full method, numbers and caveats: [docs/verification-2026-12-25.md](./docs/verification-2026-12-25.md).
 
 **One Claude Code model on call-graph questions, with and without the tools.** The prompt never mentioned the tools. Figures are means per question.
 

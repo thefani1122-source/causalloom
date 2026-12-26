@@ -4,6 +4,7 @@
 
 See [verification-2026-12-25.md](./verification-2026-12-25.md).
 
+- `review`: a change with whole functions, callers, siblings and CHECK notes; the `review-change` skill with four independent readings and a checker.
 - Four compact text tools by default; the 17 review tools behind `--tools=all`.
 - Self-contained plugin for Claude Code, `causalloom config` for other agents, the same answers on the command line.
 - Graph: calls inside closures count for the enclosing function, inherited constructors, accessors, JSX, decorators, callbacks, `super`; type inference for Python and Rust receivers; module augmentation; crate names.
@@ -11,7 +12,7 @@ See [verification-2026-12-25.md](./verification-2026-12-25.md).
 Not done:
 
 - **Answer quality on open questions is not measured**, only cost. That needs graded answers.
-- **Bug finding is not measured** for the new tools. The cases in `eval/llm-review` are too small to show a difference.
+- **Bug finding**: measured on real changes, see [verification-2026-12-26-review.md](./verification-2026-12-26-review.md). Independent readings plus a check help; a contribution of the tools themselves is not shown. Next: judge the correctness of all findings, let reviewers run code, repeat with a strong model.
 - Python flow: a name that is bound to different types one after the other is unknown everywhere in the function, and `isinstance` does not narrow. Values from untyped containers stay unknown.
 - Rust: `.into()` and `.to_string()` are not linked to the `From` and `Display` implementations they run.
 - TypeScript: dependency injection by token, and calls into packages whose types are not in the repository.
