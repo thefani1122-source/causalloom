@@ -20,7 +20,7 @@ import { TsModuleResolver } from '../languages/ts-resolution.mjs';
 import { typescriptAdapter } from '../languages/typescript.mjs';
 import { dependencyFingerprints, reverseClosure } from './fingerprint.mjs';
 import { FactsCache } from './cache.mjs';
-import { packageFor } from '../snapshot.mjs';
+import { INDEXED_LANGUAGES, packageFor } from '../snapshot.mjs';
 
 export const INDEX_SCHEMA = 'causalloom.index.v1';
 
@@ -56,7 +56,7 @@ export class CodeIndex {
     const started = performance.now();
     const timings = {};
     const mark = (phase, since) => { timings[phase] = Math.round(performance.now() - since); };
-    const { byLanguage, report } = await loadAdapters();
+    const { byLanguage, report } = await loadAdapters(new Set([...snapshot.entries.values()].map(entry => entry.language)));
     const index = new CodeIndex(snapshot, report);
     const stats = { files: 0, fromMemory: 0, fromCache: 0, extracted: 0, unsupported: 0, byAdapter: {} };
 
@@ -64,7 +64,7 @@ export class CodeIndex {
     const groups = new Map();
     for (const [filePath, entry] of snapshot.entries) {
       if (!entry.read || !(filePath in snapshot.contents)) continue;
-      if (!['typescript', 'javascript', 'python', 'rust'].includes(entry.language)) continue;
+      if (!INDEXED_LANGUAGES.has(entry.language)) continue;
       const adapter = byLanguage.get(entry.language);
       if (!adapter) { stats.unsupported++; index.unsupportedFiles.push({ path: filePath, language: entry.language }); continue; }
       if (!groups.has(adapter)) groups.set(adapter, []);

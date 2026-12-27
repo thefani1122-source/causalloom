@@ -13,6 +13,10 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/pr
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants } from 'node:zlib';
+
+/** Grammars of the languages served by src/languages/typed; compressed, because their tables are large and repetitive. */
+const TYPED_GRAMMARS = ['go', 'java', 'kotlin', 'c_sharp', 'php', 'ruby', 'swift', 'cpp'];
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -38,6 +42,10 @@ await build({
 const typescript = path.dirname(require.resolve('typescript'));
 for (const file of (await readdir(typescript)).filter(name => /^lib\..*d\.ts$/.test(name)).sort()) await cp(path.join(typescript, file), path.join(out, 'lib', file));
 for (const [name, file] of [['web-tree-sitter', 'tree-sitter.wasm'], ['tree-sitter-python', 'tree-sitter-python.wasm'], ['tree-sitter-rust', 'tree-sitter-rust.wasm']]) await cp(require.resolve(`${name}/${file}`), path.join(out, 'wasm', file), { mode: 0 });
+for (const grammar of TYPED_GRAMMARS) {
+  const source = await readFile(require.resolve(`tree-sitter-wasms/out/tree-sitter-${grammar}.wasm`));
+  await writeFile(path.join(out, 'wasm', `tree-sitter-${grammar}.wasm.br`), brotliCompressSync(source, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: source.length } }));
+}
 
 const packageDir = name => { const entry = require.resolve(name === 'typescript' ? 'typescript' : `${name}/${name === 'web-tree-sitter' ? 'tree-sitter.wasm' : `${name}.wasm`}`); return name === 'typescript' ? path.dirname(path.dirname(entry)) : path.dirname(entry); };
 const notices = [];
@@ -45,6 +53,11 @@ for (const [name, files] of [['typescript', ['LICENSE.txt', 'ThirdPartyNoticeTex
   const { version } = JSON.parse(await readFile(path.join(packageDir(name), 'package.json'), 'utf8'));
   notices.push(`${'='.repeat(78)}\n${name} ${version}\n${'='.repeat(78)}\n`);
   for (const file of files) notices.push(`${(await readFile(path.join(packageDir(name), file), 'utf8')).replaceAll('\r\n', '\n').trim()}\n`);
+}
+{
+  const dir = path.dirname(require.resolve('tree-sitter-wasms/package.json'));
+  const { version } = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
+  notices.push(`${'='.repeat(78)}\ntree-sitter-wasms ${version}: compiled grammars ${TYPED_GRAMMARS.join(', ')}\n${'='.repeat(78)}\n`, `${(await readFile(path.join(dir, 'LICENSE'), 'utf8')).trim()}\n\nThe grammars themselves (github.com/tree-sitter/tree-sitter-<language>, fwcd/tree-sitter-kotlin,\nalex-pinkus/tree-sitter-swift) are distributed under the MIT License.\n`);
 }
 await writeFile(path.join(out, 'THIRD_PARTY_NOTICES.txt'), `dist/ contains the following third-party software.\n\n${notices.join('\n')}`);
 

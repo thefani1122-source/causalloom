@@ -9,7 +9,7 @@
 import { CALLABLE_KINDS } from '../languages/contract.mjs';
 
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const FAMILY = { typescript: 'js', javascript: 'js', python: 'python', rust: 'rust' };
+const FAMILY = { typescript: 'js', javascript: 'js', python: 'python', rust: 'rust', java: 'jvm', kotlin: 'jvm', c: 'c', cpp: 'c', go: 'go', csharp: 'csharp', php: 'php', ruby: 'ruby', swift: 'swift' };
 const COMMON_CALLS = new Set(['get', 'set', 'len', 'str', 'int', 'list', 'dict', 'map', 'filter', 'push', 'require', 'String', 'Number', 'Boolean', 'Object', 'Array', 'print', 'log', 'open', 'join', 'split', 'append', 'format', 'parse', 'stringify', 'new', 'Some', 'Ok', 'Err', 'vec', 'clone', 'iter', 'collect', 'unwrap', 'super', 'min', 'max', 'round', 'keys', 'values', 'entries', 'then', 'find', 'match', 'exec', 'slice', 'substring', 'substr', 'indexOf', 'trim', 'replace', 'pop', 'shift', 'splice', 'concat', 'next', 'iter_mut', 'items', 'copy', 'sorted', 'super']);
 
 /** Line numbers a diff added or rewrote, per file (head side). */

@@ -11,7 +11,7 @@
  */
 import path from 'node:path';
 import { CALLABLE_KINDS, EVIDENCE } from '../languages/contract.mjs';
-import { classifyPath, packageFor } from '../snapshot.mjs';
+import { classifyPath, INDEXED_LANGUAGES, packageFor } from '../snapshot.mjs';
 import { diffHunks, diffNameStatus, readBlobs, resolveComparison, WORKTREE } from './git-revisions.mjs';
 
 export const CHANGESET_SCHEMA = 'causalloom.changeset.v1';
@@ -150,7 +150,7 @@ export function analyzeChange({ root, index, adapters, base, head = WORKTREE, us
   const basePaths = nameStatus.filter(file => file.oldPath).map(file => file.oldPath);
   const baseContents = readBlobs(root, comparison.base.effective, basePaths.filter(filePath => {
     const { language } = classifyPath(filePath);
-    return ['typescript', 'javascript', 'python', 'rust'].includes(language) || /(?:package\.json|Cargo\.toml|requirements[^/]*\.txt)$/.test(filePath);
+    return INDEXED_LANGUAGES.has(language) || /(?:package\.json|Cargo\.toml|requirements[^/]*\.txt)$/.test(filePath);
   }));
   const publicFiles = packagePublicFiles(index);
 

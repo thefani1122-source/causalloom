@@ -170,7 +170,7 @@ export function snapshotAtRevision(root, revision, { maxFileBytes = 1_500_000 } 
     const { language } = classifyPath(filePath);
     const size = match[4] === '-' ? 0 : Number(match[4]);
     sizes.set(filePath, size);
-    if ((INDEXED_LANGUAGES.has(language) && size <= maxFileBytes) || /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|jsconfig[^/]*\.json|Cargo\.toml|pyproject\.toml)$/.test(filePath)) toRead.push(filePath);
+    if ((INDEXED_LANGUAGES.has(language) && size <= maxFileBytes) || /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|jsconfig[^/]*\.json|Cargo\.toml|pyproject\.toml|go\.mod|\.env\.(?:example|sample|template))$/.test(filePath)) toRead.push(filePath);
   }
   const contents = Object.fromEntries(readBlobs(root, commit, toRead));
   const snapshot = snapshotFromFiles(contents, { root, git: { available: true, head: commit, branch: null, dirty: false } });

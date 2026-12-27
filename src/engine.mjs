@@ -74,8 +74,7 @@ export class Engine {
   }
 
   async adapterMap() {
-    if (!this.adapters) this.adapters = await loadAdapters();
-    return this.adapters;
+    return loadAdapters(this.index ? new Set([...this.index.snapshot.entries.values()].map(entry => entry.language)) : null);
   }
 
   /** Re-snapshot the working tree and update the index incrementally. Concurrent callers share one refresh. */
