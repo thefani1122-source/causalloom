@@ -1,0 +1,11 @@
+{
+  "description": "Adds a few lines about related code elsewhere in the repository after a file is read or edited. Never blocks. Turn off with CAUSALLOOM_NOTES=off.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Read|Edit|MultiEdit|Write",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs\"", "timeout": 5 }]
+      }
+    ]
+  }
+}

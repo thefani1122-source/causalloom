@@ -23,6 +23,28 @@ export function verifyRevision(root, revision) {
   return out ? out.trim() : null;
 }
 
+/** True when the checked-out files are exactly those of `revision`. */
+export function checkedOut(root, revision) {
+  const commit = verifyRevision(root, revision);
+  return commit !== null && commit === verifyRevision(root, 'HEAD') && run(root, ['status', '--porcelain', '--untracked-files=all'])?.trim() === '';
+}
+
+/**
+ * What a review compares against when nobody said: the default branch, or,
+ * when there is nothing beyond it, the uncommitted work or the last commit.
+ */
+export function defaultBase(root) {
+  const head = verifyRevision(root, 'HEAD');
+  for (const ref of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) {
+    const commit = verifyRevision(root, ref);
+    if (!commit) continue;
+    const shared = mergeBase(root, commit, 'HEAD');
+    if (shared && shared !== head) return ref;
+  }
+  const clean = run(root, ['status', '--porcelain', '--untracked-files=no'])?.trim() === '';
+  return clean && verifyRevision(root, 'HEAD~1') ? 'HEAD~1' : 'HEAD';
+}
+
 export function mergeBase(root, a, b) {
   const out = run(root, ['merge-base', '--end-of-options', a, b]);
   return out ? out.trim() : null;
@@ -148,7 +170,7 @@ export function snapshotAtRevision(root, revision, { maxFileBytes = 1_500_000 } 
     const { language } = classifyPath(filePath);
     const size = match[4] === '-' ? 0 : Number(match[4]);
     sizes.set(filePath, size);
-    if ((INDEXED_LANGUAGES.has(language) && size <= maxFileBytes) || /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|jsconfig[^/]*\.json|Cargo\.toml|pyproject\.toml)$/.test(filePath)) toRead.push(filePath);
+    if ((INDEXED_LANGUAGES.has(language) && size <= maxFileBytes) || /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|jsconfig[^/]*\.json|Cargo\.toml|pyproject\.toml|go\.mod|\.env\.(?:example|sample|template))$/.test(filePath)) toRead.push(filePath);
   }
   const contents = Object.fromEntries(readBlobs(root, commit, toRead));
   const snapshot = snapshotFromFiles(contents, { root, git: { available: true, head: commit, branch: null, dirty: false } });

@@ -5,6 +5,7 @@
  * unavailable instead of silently skipping files.
  */
 import { assertAdapter } from './contract.mjs';
+import { typedAdapters } from './typed/index.mjs';
 import { typescriptAdapter } from './typescript.mjs';
 
 let syntacticAdapters = null;
@@ -12,6 +13,7 @@ let syntacticAdapters = null;
 async function loadSyntacticAdapters() {
   if (syntacticAdapters) return syntacticAdapters;
   syntacticAdapters = [];
+  for (const adapter of typedAdapters) syntacticAdapters.push({ language: adapter.languages[0], adapter: assertAdapter(adapter), availability: null });
   for (const [language, loader] of [
     ['python', () => import('./python.mjs')],
     ['rust', () => import('./rust.mjs')]
@@ -29,14 +31,18 @@ async function loadSyntacticAdapters() {
 }
 
 /** @returns {Promise<{ byLanguage: Map<string, object>, report: object[] }>} */
-export async function loadAdapters() {
+export async function loadAdapters(present = null) {
   const byLanguage = new Map();
   const report = [];
   assertAdapter(typescriptAdapter);
   for (const language of typescriptAdapter.languages) byLanguage.set(language, typescriptAdapter);
   report.push(describeAdapter(typescriptAdapter, { ok: true }));
-  for (const { language, adapter, availability } of await loadSyntacticAdapters()) {
-    if (adapter && availability.ok) byLanguage.set(language, adapter);
+  for (const item of await loadSyntacticAdapters()) {
+    const { language, adapter } = item;
+    // Grammars of languages the repository does not contain are never loaded.
+    if (!item.availability && present && !adapter.languages.some(name => present.has(name))) continue;
+    const availability = item.availability ??= await adapter.available();
+    if (adapter && availability.ok) for (const name of adapter.languages) byLanguage.set(name, adapter);
     report.push(adapter ? describeAdapter(adapter, availability) : { id: `${language}-adapter`, languages: [language], available: false, reason: availability.reason });
   }
   return { byLanguage, report };

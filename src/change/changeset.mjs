@@ -11,7 +11,7 @@
  */
 import path from 'node:path';
 import { CALLABLE_KINDS, EVIDENCE } from '../languages/contract.mjs';
-import { classifyPath, packageFor } from '../snapshot.mjs';
+import { classifyPath, INDEXED_LANGUAGES, packageFor } from '../snapshot.mjs';
 import { diffHunks, diffNameStatus, readBlobs, resolveComparison, WORKTREE } from './git-revisions.mjs';
 
 export const CHANGESET_SCHEMA = 'causalloom.changeset.v1';
@@ -147,10 +147,15 @@ export function analyzeChange({ root, index, adapters, base, head = WORKTREE, us
   const nameStatus = diffNameStatus(root, comparison);
   const hunksByFile = diffHunks(root, comparison);
   const headContents = index.snapshot.contents;
+  // `git diff` leaves files out that are not added yet; all of their lines are new.
+  for (const file of nameStatus) if (file.untracked && !hunksByFile.has(file.path) && headContents[file.path]) {
+    const count = headContents[file.path].replace(/\n$/, '').split('\n').length;
+    hunksByFile.set(file.path, { path: file.path, oldPath: null, hunks: [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: count }], binary: false });
+  }
   const basePaths = nameStatus.filter(file => file.oldPath).map(file => file.oldPath);
   const baseContents = readBlobs(root, comparison.base.effective, basePaths.filter(filePath => {
     const { language } = classifyPath(filePath);
-    return ['typescript', 'javascript', 'python', 'rust'].includes(language) || /(?:package\.json|Cargo\.toml|requirements[^/]*\.txt)$/.test(filePath);
+    return INDEXED_LANGUAGES.has(language) || /(?:package\.json|Cargo\.toml|requirements[^/]*\.txt)$/.test(filePath);
   }));
   const publicFiles = packagePublicFiles(index);
 

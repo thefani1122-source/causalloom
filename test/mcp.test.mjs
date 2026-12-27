@@ -15,7 +15,7 @@ import { repoWithChange } from './fixtures/change-repo.mjs';
 const SERVER = fileURLToPath(new URL('../src/mcp-server.mjs', import.meta.url));
 
 function startServer(root, cacheDir) {
-  const child = spawn(process.execPath, [SERVER, root], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CAUSALLOOM_CACHE_DIR: cacheDir } });
+  const child = spawn(process.execPath, [SERVER, root, '--tools=all'], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CAUSALLOOM_CACHE_DIR: cacheDir } });
   const responses = new Map();
   const waiters = new Map();
   let buffer = '';
@@ -217,8 +217,8 @@ test('every MCP tool description says when to use it, what it returns, its uncer
   const { CONCERNS } = await import('../src/investigate/concerns.mjs');
   await withServer(async server => {
     const { result } = await server.request('tools/list', {});
-    assert.equal(result.tools.length, 17);
-    for (const tool of result.tools) {
+    assert.equal(result.tools.length, 21, 'four compact tools and seventeen review tools');
+    for (const tool of result.tools.slice(4)) {
       for (const part of ['Use when:', 'Returns:', 'Uncertainty:', 'Next:']) assert.ok(tool.description.includes(part), `${tool.name} lacks "${part}"`);
       assert.ok(tool.description.length < 1500, `${tool.name} description is ${tool.description.length} chars`);
     }

@@ -1,5 +1,40 @@
 # Engineering status and next research directions
 
+## Added in v0.8 (2026-12-27)
+
+Measured in [verification-2026-12-27.md](./verification-2026-12-27.md).
+
+- Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++, through one typed adapter and a description per grammar.
+- Links that are not calls: routes and requests, tables and queries, events and handlers, environment variables; files that change together; lines the last test run missed.
+- Notes after a file is read or edited (Claude Code hook, never blocks).
+
+Not done:
+
+- **The effect of notes on edits is not measured.** On reading tasks they made no difference.
+- Links are patterns: event names held in constants, Rails `resources`, gRPC, GraphQL and routes built at run time are not linked.
+- Columns are followed only when a migration drops or renames them; a column that disappears from a `CREATE TABLE` or a Prisma model is not reported.
+- Runtime traces are not read, only coverage reports. Data flow inside functions exists for TypeScript and JavaScript only.
+- Dart and Scala are not indexed. C#, PHP, Ruby, Swift, Kotlin, C and C++ have not been compared with a compiler.
+
+## Added in v0.6 (2026-12-25)
+
+See [verification-2026-12-25.md](./verification-2026-12-25.md).
+
+- `review`: a change with whole functions, callers, siblings and CHECK notes; the `review-change` skill with four independent readings and a checker.
+- Four compact text tools by default; the 17 review tools behind `--tools=all`.
+- Self-contained plugin for Claude Code, `causalloom config` for other agents, the same answers on the command line.
+- Graph: calls inside closures count for the enclosing function, inherited constructors, accessors, JSX, decorators, callbacks, `super`; type inference for Python and Rust receivers; module augmentation; crate names.
+
+Not done:
+
+- **Answer quality on open questions is not measured**, only cost. That needs graded answers.
+- **Bug finding**: measured on real changes, see [verification-2026-12-26-review.md](./verification-2026-12-26-review.md). Independent readings plus a check help; a contribution of the tools themselves is not shown. Next: judge the correctness of all findings, let reviewers run code, repeat with a strong model.
+- Python flow: a name that is bound to different types one after the other is unknown everywhere in the function, and `isinstance` does not narrow. Values from untyped containers stay unknown.
+- Rust: `.into()` and `.to_string()` are not linked to the `From` and `Display` implementations they run.
+- TypeScript: dependency injection by token, and calls into packages whose types are not in the repository.
+- Cold index time and memory (12 s and 0.8 GB on NestJS). The language service could be started per package.
+- The configurations for Codex, Cursor, VS Code, Gemini CLI and opencode have not been run in those agents.
+
 ## Added after v0.5 (2026-12-16; package version unchanged)
 
 See [verification-2026-12-16.md](./verification-2026-12-16.md).

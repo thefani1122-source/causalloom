@@ -20,7 +20,7 @@ import { TsModuleResolver } from '../languages/ts-resolution.mjs';
 import { typescriptAdapter } from '../languages/typescript.mjs';
 import { dependencyFingerprints, reverseClosure } from './fingerprint.mjs';
 import { FactsCache } from './cache.mjs';
-import { packageFor } from '../snapshot.mjs';
+import { INDEXED_LANGUAGES, packageFor } from '../snapshot.mjs';
 
 export const INDEX_SCHEMA = 'causalloom.index.v1';
 
@@ -40,6 +40,9 @@ function resolutionRelevantText(filePath, text) {
   } catch { return text; }
 }
 
+/** `super.m()` / `super().m()`: bound to the parent's method, never dispatched to an override. */
+const isSuperCall = call => /^super\b/.test(call.name ?? '');
+
 function checkSignal(signal) { if (signal?.aborted) throw new Cancelled(); }
 
 const TS_CONFIG_RE = /(?:^|\/)(?:tsconfig[^/]*\.json|jsconfig[^/]*\.json|package\.json)$/;
@@ -53,7 +56,7 @@ export class CodeIndex {
     const started = performance.now();
     const timings = {};
     const mark = (phase, since) => { timings[phase] = Math.round(performance.now() - since); };
-    const { byLanguage, report } = await loadAdapters();
+    const { byLanguage, report } = await loadAdapters(new Set([...snapshot.entries.values()].map(entry => entry.language)));
     const index = new CodeIndex(snapshot, report);
     const stats = { files: 0, fromMemory: 0, fromCache: 0, extracted: 0, unsupported: 0, byAdapter: {} };
 
@@ -61,7 +64,7 @@ export class CodeIndex {
     const groups = new Map();
     for (const [filePath, entry] of snapshot.entries) {
       if (!entry.read || !(filePath in snapshot.contents)) continue;
-      if (!['typescript', 'javascript', 'python', 'rust'].includes(entry.language)) continue;
+      if (!INDEXED_LANGUAGES.has(entry.language)) continue;
       const adapter = byLanguage.get(entry.language);
       if (!adapter) { stats.unsupported++; index.unsupportedFiles.push({ path: filePath, language: entry.language }); continue; }
       if (!groups.has(adapter)) groups.set(adapter, []);
@@ -203,6 +206,8 @@ export class CodeIndex {
     this.byName = new Map();
     this.callsOut = new Map();
     this.callsIn = new Map();
+    this.usesIn = new Map();
+    this.usesOut = new Map();
     this.unresolvedByMember = new Map();
     this.importsOut = new Map();
     this.importers = new Map();
@@ -232,6 +237,11 @@ export class CodeIndex {
         for (const candidate of call.candidates ?? []) push(this.callsIn, candidate, ref);
         if (!call.to && call.member) push(this.unresolvedByMember, call.member, ref);
       });
+      for (const use of facts.uses ?? []) {
+        const record = { file: filePath, ...use };
+        push(this.usesIn, use.to, record);
+        push(this.usesOut, use.from, record);
+      }
       for (const item of facts.imports) {
         push(this.importsOut, filePath, item);
         if (item.resolvedFile) push(this.importers, item.resolvedFile, { file: filePath, ...item });
@@ -255,11 +265,13 @@ export class CodeIndex {
   #buildDispatch() {
     this.implementations = new Map();
     this.overrides = new Map();
+    this.superMembers = new Map();
     const membersByName = typeId => {
       const map = new Map();
       for (const childId of this.children.get(typeId) ?? []) {
         const child = this.symbols.get(childId);
-        if (child && CALLABLE_KINDS.has(child.kind)) map.set(child.name, child);
+        // Constructors and #private members are never dispatched to a subtype.
+        if (child && CALLABLE_KINDS.has(child.kind) && child.kind !== 'constructor' && !child.name.startsWith('#')) map.set(child.kind === 'setter' ? `set ${child.name}` : child.name, child);
       }
       return map;
     };
@@ -287,9 +299,89 @@ export class CodeIndex {
           const map = superMember.kind === 'method-signature' || this.symbols.get(superId)?.kind === 'interface' || this.symbols.get(superId)?.kind === 'trait' ? this.implementations : this.overrides;
           if (!map.has(superMember.id)) map.set(superMember.id, []);
           map.get(superMember.id).push(sub.id);
+          if (!this.superMembers.has(sub.id)) this.superMembers.set(sub.id, []);
+          this.superMembers.get(sub.id).push(superMember.id);
         }
       }
     }
+  }
+
+  /** The constructor declared by a class itself, if any. */
+  ownConstructor(classId) {
+    return (this.children.get(classId) ?? []).find(id => this.symbols.get(id).kind === 'constructor') ?? null;
+  }
+
+  /**
+   * Every relation that can run `id`, one record per site:
+   *   call        a resolved (or ambiguous) call expression
+   *   get/set/jsx/decorator   non-call syntax that runs it
+   *   inherited   `new Child()` where Child inherits this constructor
+   *   dispatch    a call to a supertype member this one implements or overrides (possible)
+   * Uses as a value ('ref') are not included: see valueReferences().
+   */
+  incoming(id) {
+    const symbol = this.symbols.get(id);
+    const out = [];
+    const calls = (target, extra = {}) => {
+      for (const ref of this.callsIn.get(target) ?? []) {
+        const call = this.call(ref);
+        if (extra.via && isSuperCall(call)) continue; // super.m() runs that very method
+        const resolved = call.to === target;
+        out.push({ from: call.from, file: ref.file, line: call.line, callee: call.name, kind: 'call', resolution: resolved ? call.resolution : RESOLUTION.AMBIGUOUS, method: call.method, evidence: call.evidence, call, ...extra });
+      }
+    };
+    const uses = (target, extra = {}) => {
+      for (const use of this.usesIn.get(target) ?? []) {
+        if (use.kind === 'ref') continue;
+        out.push({ from: use.from, file: use.file, line: use.line, callee: this.symbols.get(target)?.name, kind: use.kind, resolution: RESOLUTION.RESOLVED, method: use.method ?? 'typescript-checker', evidence: use.evidence ?? EVIDENCE.STATIC, ...extra });
+      }
+    };
+    calls(id);
+    uses(id);
+    if (symbol?.kind === 'class') {
+      const own = this.ownConstructor(id);
+      if (own) calls(own);
+    }
+    if (symbol?.kind === 'constructor') {
+      const seen = new Set([symbol.container]);
+      const queue = [symbol.container];
+      while (queue.length) {
+        for (const edge of this.subtypes.get(queue.shift()) ?? []) {
+          if (edge.kind !== 'extends' || seen.has(edge.from)) continue;
+          seen.add(edge.from);
+          if (this.ownConstructor(edge.from)) continue; // it reaches us through super(), which is a call
+          calls(edge.from, { kind: 'inherited', method: 'inherited-constructor' });
+          queue.push(edge.from);
+        }
+      }
+    }
+    for (const superMember of this.superMembers.get(id) ?? []) {
+      const extra = { resolution: RESOLUTION.POSSIBLE, method: 'dispatch-through-supertype-member', evidence: EVIDENCE.STATIC, via: superMember };
+      calls(superMember, extra);
+      uses(superMember, extra);
+    }
+    return out;
+  }
+
+  /** Sites where the function or class is passed as a value (callback, registry entry, DI token). */
+  valueReferences(id) { return (this.usesIn.get(id) ?? []).filter(use => use.kind === 'ref'); }
+
+  /**
+   * Symbols that run when `id`'s own caller is not visible as a call:
+   *   - a named closure runs on behalf of the function that creates it, up to the enclosing class;
+   *   - a field initializer runs when the class is constructed.
+   */
+  enclosingRunners(id) {
+    const out = [];
+    let symbol = this.symbols.get(id);
+    if (symbol?.kind === 'field' && !symbol.static) {
+      const own = this.ownConstructor(symbol.container);
+      return [own ?? symbol.container].filter(Boolean);
+    }
+    for (symbol = this.symbols.get(symbol?.container); symbol && !TYPE_KINDS.has(symbol.kind) && symbol.kind !== 'impl' && symbol.kind !== 'module'; symbol = this.symbols.get(symbol.container)) {
+      if (CALLABLE_KINDS.has(symbol.kind)) out.push(symbol.id);
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- queries
@@ -363,25 +455,12 @@ export class CodeIndex {
   }
 
   /** Direct call sites into a symbol, with dispatch-based possible callers and name-only candidates. */
-  callers(id, { limit = 50, includeNameOnly = true } = {}) {
+  callers(id, { limit = 50, includeNameOnly = true, includeUses = false } = {}) {
     const symbol = this.symbols.get(id);
     if (!symbol) return null;
-    const sites = [];
-    const addSite = (ref, relation) => {
-      const call = this.call(ref);
-      sites.push({ from: call.from, file: ref.file, line: call.line, callee: call.name, resolution: relation.resolution, method: relation.method, evidence: relation.evidence, ...(relation.via ? { via: relation.via } : {}) });
-    };
-    for (const ref of this.callsIn.get(id) ?? []) {
-      const call = this.call(ref);
-      addSite(ref, call.to === id ? call : { ...call, resolution: RESOLUTION.AMBIGUOUS });
-    }
-    // Calls through an interface/abstract/base member may dispatch here.
-    for (const [superMember, subs] of [...this.implementations, ...this.overrides]) {
-      if (!subs.includes(id)) continue;
-      for (const ref of this.callsIn.get(superMember) ?? []) {
-        addSite(ref, { resolution: RESOLUTION.POSSIBLE, method: 'dispatch-through-supertype-member', evidence: EVIDENCE.STATIC, via: superMember });
-      }
-    }
+    // Accessor reads, JSX and decorators have no argument list; callers that check arguments leave them out.
+    const sites = this.incoming(id).filter(site => includeUses || site.kind === 'call' || site.kind === 'inherited')
+      .map(({ call, kind, ...site }) => ({ ...site, ...(kind === 'call' ? {} : { kind }) }));
     let nameOnly = { total: 0, sample: [] };
     if (includeNameOnly && CALLABLE_KINDS.has(symbol.kind)) {
       const refs = this.unresolvedByMember.get(symbol.name) ?? [];
@@ -406,7 +485,7 @@ export class CodeIndex {
     }
     // Dispatch: a call to an interface/base member may run any implementation.
     for (const item of items) {
-      if (!item.to) continue;
+      if (!item.to || isSuperCall({ name: item.callee })) continue;
       const impls = [...(this.implementations.get(item.to) ?? []), ...(this.overrides.get(item.to) ?? [])];
       if (impls.length) item.possibleTargets = impls.slice(0, 10);
     }
@@ -426,27 +505,58 @@ export class CodeIndex {
       const next = [];
       for (const id of frontier) {
         const parentResolution = nodes.get(id).resolution;
-        const incoming = [];
-        for (const ref of this.callsIn.get(id) ?? []) {
-          const call = this.call(ref);
-          incoming.push([call.from, call.to === id ? RESOLUTION.RESOLVED : RESOLUTION.AMBIGUOUS]);
-        }
-        for (const [superMember, subs] of [...this.implementations, ...this.overrides]) {
-          if (!subs.includes(id)) continue;
-          for (const ref of this.callsIn.get(superMember) ?? []) incoming.push([this.call(ref).from, RESOLUTION.POSSIBLE]);
-        }
-        for (const [from, resolution] of incoming) {
-          if (nodes.has(from)) continue;
-          if (nodes.size >= maxNodes) { truncated = true; break; }
+        for (const { from, resolution } of this.incoming(id)) {
           // A chain is only as certain as its weakest edge.
           const chain = parentResolution === RESOLUTION.RESOLVED ? resolution : parentResolution;
-          nodes.set(from, { depth, via: id, resolution: chain });
-          next.push(from);
+          // The enclosing runners of a reached closure or field are reached with it, at the same depth.
+          for (const [reached, via] of [[from, id], ...this.enclosingRunners(from).map(runner => [runner, from])]) {
+            const known = nodes.get(reached);
+            // Same depth, stronger evidence: keep the stronger chain.
+            if (known) { if (known.depth === depth && known.resolution !== RESOLUTION.RESOLVED && chain === RESOLUTION.RESOLVED) { known.resolution = chain; known.via = via; } continue; }
+            if (nodes.size >= maxNodes) { truncated = true; break; }
+            nodes.set(reached, { depth, via, resolution: chain });
+            next.push(reached);
+          }
         }
       }
       frontier = next;
     }
     return { nodes, truncated };
+  }
+
+  /**
+   * Everything `id` can run directly, one record per site: resolved calls (its named closures
+   * included), accessor and JSX uses, and implementations a call may dispatch to (possible).
+   */
+  outgoing(id) {
+    const out = [];
+    const visit = (owner, inside) => {
+      for (const ref of this.callsOut.get(owner) ?? []) {
+        const call = this.call(ref);
+        const site = { from: owner, inside, file: ref.file, line: call.line, callee: call.name, kind: 'call', resolution: call.resolution };
+        if (!call.to) { out.push({ ...site, to: null, candidates: call.candidates }); continue; }
+        out.push({ ...site, to: call.to });
+        if (isSuperCall(call)) continue;
+        for (const target of [...(this.implementations.get(call.to) ?? []), ...(this.overrides.get(call.to) ?? [])]) out.push({ ...site, to: target, resolution: RESOLUTION.POSSIBLE });
+      }
+      for (const use of this.usesOut.get(owner) ?? []) out.push({ from: owner, inside, to: use.to, file: use.file, line: use.line, callee: this.symbols.get(use.to)?.name, kind: use.kind, resolution: RESOLUTION.RESOLVED });
+      if (CALLABLE_KINDS.has(this.symbols.get(owner)?.kind)) for (const child of this.children.get(owner) ?? []) if (CALLABLE_KINDS.has(this.symbols.get(child).kind)) visit(child, inside ?? this.symbols.get(child).name);
+    };
+    visit(id, null);
+    // Constructing a class runs its field initializers and its own or inherited constructor, not its methods.
+    const symbol = this.symbols.get(id);
+    const constructed = symbol?.kind === 'class' ? id : symbol?.kind === 'constructor' ? symbol.container : null;
+    if (constructed) for (const child of this.children.get(constructed) ?? []) { const field = this.symbols.get(child); if (field.kind === 'field' && !field.static) visit(child, field.name); }
+    if (symbol?.kind === 'class') {
+      const seen = new Set();
+      for (let current = id; current && !seen.has(current);) {
+        seen.add(current);
+        const own = this.ownConstructor(current);
+        if (own) { out.push({ from: id, inside: null, to: own, file: symbol.file, line: symbol.startLine, callee: symbol.name, kind: 'inherited', resolution: RESOLUTION.RESOLVED }); break; }
+        current = (this.supertypes.get(current) ?? []).find(edge => edge.kind === 'extends' && edge.to)?.to;
+      }
+    }
+    return out;
   }
 
   implementationsOf(id) {

@@ -2,12 +2,15 @@ import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { TsModuleResolver } from './languages/ts-resolution.mjs';
 
 // TypeScript's bundled standard-library declarations (read from the installed
 // `typescript` package, never from the analyzed repository). Parsed once per
 // process and shared across Program rebuilds.
-const LIB_DIR = path.dirname(ts.getDefaultLibFilePath({}));
+// The bundled build ships them next to itself in lib/.
+const BUNDLED_LIB = fileURLToPath(new URL('./lib/', import.meta.url)).replace(/[\\/]$/, '');
+const LIB_DIR = (existsSync(path.join(BUNDLED_LIB, 'lib.d.ts')) ? BUNDLED_LIB : path.dirname(ts.getDefaultLibFilePath({}))).replaceAll('\\', '/');
 const libSourceFiles = new Map();
 function libSourceFile(fileName, languageVersion) {
   if (!libSourceFiles.has(fileName)) {
@@ -149,7 +152,11 @@ export function createProject(files, reuse = {}) {
       const cached = sourceFileCache.get(filePath);
       if (cached && cached.hash === hashOf(filePath)) return cached.sourceFile;
     }
-    const sourceFile = ts.createSourceFile(fileName, content, languageVersion, true, scriptKindFor(filePath));
+    let sourceFile = ts.createSourceFile(fileName, content, languageVersion, true, scriptKindFor(filePath));
+    // In a file without imports or exports, `declare module 'x'` replaces x for the whole program, even when x is a
+    // package of this repository. Such a file is meant to add to x: read it as a module, which TypeScript merges.
+    const replacesProjectModule = !ts.isExternalModule(sourceFile) && sourceFile.statements.some(item => ts.isModuleDeclaration(item) && ts.isStringLiteral(item.name) && virtualToPath.has(pathToVirtual.get(resolver.resolve(item.name.text, filePath).resolved)));
+    if (replacesProjectModule) sourceFile = ts.createSourceFile(fileName, `${content}${content.endsWith('\n') ? '' : ' /**/ '}export {};`, languageVersion, true, scriptKindFor(filePath));
     sourceFileCache?.set(filePath, { hash: hashOf(filePath), sourceFile });
     return sourceFile;
   };

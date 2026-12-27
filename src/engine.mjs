@@ -12,7 +12,7 @@
  */
 import { analyzeFiles } from './analyzer.mjs';
 import { analyzeChange, packagePublicFiles } from './change/changeset.mjs';
-import { snapshotAtRevision, WORKTREE } from './change/git-revisions.mjs';
+import { checkedOut, snapshotAtRevision, WORKTREE } from './change/git-revisions.mjs';
 import { computeImpact } from './change/impact.mjs';
 import { analyzeFieldChanges } from './change/fields.mjs';
 import { analyzeAsyncChanges } from './change/async-diff.mjs';
@@ -74,8 +74,7 @@ export class Engine {
   }
 
   async adapterMap() {
-    if (!this.adapters) this.adapters = await loadAdapters();
-    return this.adapters;
+    return loadAdapters(this.index ? new Set([...this.index.snapshot.entries.values()].map(entry => entry.language)) : null);
   }
 
   /** Re-snapshot the working tree and update the index incrementally. Concurrent callers share one refresh. */
@@ -119,7 +118,7 @@ export class Engine {
 
   async changeSet({ base, head = WORKTREE, useMergeBase = true } = {}) {
     const workingIndex = await this.refresh();
-    const index = head === WORKTREE ? workingIndex : await this.indexAtRevision(head);
+    const index = head === WORKTREE || checkedOut(this.root, head) ? workingIndex : await this.indexAtRevision(head);
     const key = `${base ?? ''}\0${head}\0${useMergeBase}\0${index.snapshot.id}`;
     if (this.changeSets.has(key)) return { changeSet: this.changeSets.get(key), index };
     const { byLanguage } = await this.adapterMap();

@@ -98,7 +98,7 @@ export function emptyFacts(path, language, hash, adapter) {
   return {
     path, language, hash,
     adapter: adapter.id, adapterVersion: adapter.version,
-    symbols: [], calls: [], imports: [], heritage: [], diagnostics: []
+    symbols: [], calls: [], uses: [], imports: [], heritage: [], diagnostics: []
   };
 }
 

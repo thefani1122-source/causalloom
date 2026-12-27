@@ -1,7 +1,7 @@
 {
   "name": "causalloom",
-  "version": "0.5.0",
-  "description": "An evidence-backed causal model of software behavior for autonomous code investigation.",
+  "version": "0.8.0",
+  "description": "Code understanding for AI coding agents: call graph, impact and change analysis for TypeScript, JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++, as an MCP server, plugin and CLI.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -19,6 +19,8 @@
     "./languages": "./src/languages/registry.mjs"
   },
   "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "build:check": "node ./scripts/build.mjs --check",
     "test": "node --test",
     "map": "node ./src/cli.mjs map .",
     "audit": "node ./src/cli.mjs audit .",
@@ -34,6 +36,22 @@
   "optionalDependencies": {
     "tree-sitter-python": "0.25.0",
     "tree-sitter-rust": "0.24.0",
+    "tree-sitter-wasms": "0.1.13",
     "web-tree-sitter": "0.25.10"
-  }
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thefani1122-source/causalloom.git"
+  },
+  "files": [
+    "src",
+    "plugin",
+    "integrations",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ]
 }

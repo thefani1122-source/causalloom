@@ -3,7 +3,7 @@
     "causalloom": {
       "command": "node",
       "args": [
-        "/absolute/path/to/causalloom/src/cli.mjs",
+        "/absolute/path/to/causalloom/plugin/dist/causalloom.mjs",
         "mcp",
         "/absolute/path/to/target-repository"
       ]

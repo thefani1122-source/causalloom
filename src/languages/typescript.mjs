@@ -15,13 +15,13 @@ import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { createProject, scriptKindFor } from '../parser.mjs';
 import {
-  EVIDENCE, LEVEL, RESOLUTION, emptyFacts, makeOrdinalCounter, moduleSymbolId,
+  CALLABLE_KINDS, EVIDENCE, LEVEL, RESOLUTION, emptyFacts, makeOrdinalCounter, moduleSymbolId,
   normalizeSignature, symbolId, textHash
 } from './contract.mjs';
 import { TsModuleResolver } from './ts-resolution.mjs';
 import { extractPropertyDecls, propertyRefCollector } from './ts-properties.mjs';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.1';
 
 const isFunctionInitializer = node => !!node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
 const hasModifier = (node, kind) => !!ts.canHaveModifiers?.(node) && (ts.getModifiers(node) ?? []).some(modifier => modifier.kind === kind);
@@ -380,8 +380,9 @@ function calleeDisplay(expression, sourceFile) {
  * Extract call sites and type-hierarchy edges for one file and resolve them
  * with the checker. `ownerOf(node)` returns the innermost symbol id enclosing a node.
  */
-function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode, moduleId, externalLocals, isProjectFile, propertyCollector = null }) {
+function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode, moduleId, externalLocals, isProjectFile, propertyCollector = null, callableNames = new Set() }) {
   const calls = [];
+  const uses = [];
   const heritage = [];
   const ownerStack = [moduleId];
 
@@ -398,8 +399,8 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
       return { resolution: RESOLUTION.UNRESOLVED, method: 'typescript-checker', evidence: EVIDENCE.STATIC, to: null };
     }
     let { ids, declaredSomewhere, indirect } = declarationTargets(symbol, nodeMap, isProjectFile);
-    if (ts.isNewExpression(call) && ids.length === 1) {
-      // `new C()` targets the constructor when one is declared.
+    if ((ts.isNewExpression(call) || call.expression.kind === ts.SyntaxKind.SuperKeyword) && ids.length === 1) {
+      // `new C()` and `super()` target the constructor when one is declared.
       const classDecl = symbol.declarations?.find(decl => ts.isClassLike(decl));
       const ctor = classDecl?.members.find(member => ts.isConstructorDeclaration(member) && member.body);
       if (ctor && nodeMap.get(ctor)) ids = [nodeMap.get(ctor)];
@@ -415,7 +416,60 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
     return { resolution: declaredSomewhere ? RESOLUTION.EXTERNAL : RESOLUTION.UNRESOLVED, method: declaredSomewhere ? 'typescript-checker-library-declaration' : 'typescript-checker', evidence: EVIDENCE.STATIC, to: null };
   };
 
+  /**
+   * Uses of a function, accessor or class that are not call expressions:
+   *   get / set   reading or assigning an accessor runs it
+   *   jsx         <Component /> renders (calls) the component
+   *   decorator   @decorate without parentheses
+   *   ref         the function or class is passed around as a value (callback, registry, DI token)
+   */
+  const collectUse = node => {
+    const parent = node.parent;
+    if (!parent || ts.isPartOfTypeNode(node)) return;
+    const access = ts.isPropertyAccessExpression(parent) && parent.name === node ? parent : null;
+    const outer = access ?? node;
+    const holder = outer.parent;
+    if (!access) {
+      if (parent.name === node && !ts.isShorthandPropertyAssignment(parent)) return; // a declaration or property name
+      if (ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isExportSpecifier(parent) || ts.isExportAssignment(parent) || ts.isNamespaceImport(parent)) return;
+      if (ts.isBindingElement(parent) && parent.propertyName === node) return;
+      if (ts.isExpressionWithTypeArguments(parent) || ts.isTypeQueryNode(parent) || ts.isQualifiedName(parent) || ts.isLabeledStatement(parent)) return;
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return; // Class.member: the member is the use
+    }
+    if ((ts.isCallExpression(holder) || ts.isNewExpression(holder)) && holder.expression === outer) return; // recorded as a call
+    if (ts.isExpressionWithTypeArguments(holder) || ts.isJsxClosingElement(holder)) return;
+    const symbol = ts.isShorthandPropertyAssignment(parent) ? checker.getShorthandAssignmentValueSymbol(parent) : getTargetSymbol(checker, node);
+    const target = symbol && (symbol.flags & ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol;
+    if (!target) return;
+    const add = (declaration, kind) => {
+      const to = nodeMap.get(declaration) ?? (declaration.initializer ? nodeMap.get(declaration.initializer) : undefined);
+      if (to && to !== ownerStack.at(-1)) uses.push({ from: ownerStack.at(-1), to, line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1, kind });
+    };
+    const declarations = (target.declarations ?? []).filter(declaration => isProjectFile(declaration.getSourceFile().fileName));
+    if (declarations.some(ts.isAccessor)) {
+      const assigned = ts.isBinaryExpression(holder) && holder.left === outer && holder.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && holder.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+      const stepped = (ts.isPrefixUnaryExpression(holder) || ts.isPostfixUnaryExpression(holder)) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(holder.operator);
+      const writes = assigned || stepped;
+      const reads = !assigned || holder.operatorToken.kind !== ts.SyntaxKind.EqualsToken;
+      for (const declaration of declarations) {
+        if (reads && ts.isGetAccessorDeclaration(declaration)) add(declaration, 'get');
+        if (writes && ts.isSetAccessorDeclaration(declaration)) add(declaration, 'set');
+      }
+      return;
+    }
+    const { ids } = declarationTargets(target, nodeMap, isProjectFile);
+    if (ids.length !== 1) return;
+    const kind = ts.isJsxOpeningLikeElement(holder) && holder.tagName === outer ? 'jsx' : ts.isDecorator(holder) ? 'decorator' : 'ref';
+    const declaration = declarations.find(item => nodeMap.get(item) === ids[0] || (item.initializer && nodeMap.get(item.initializer) === ids[0]));
+    if (declaration && (ts.isFunctionLike(declaration) || ts.isClassLike(declaration) || isFunctionInitializer(declaration.initializer) || (declaration.initializer && ts.isClassExpression(declaration.initializer)))) add(declaration, kind);
+  };
+
   const visit = node => {
+    if (ts.isIdentifier(node)) {
+      if (callableNames.has(node.text)) collectUse(node);
+      propertyCollector?.visit(node, ownerStack.at(-1));
+      return;
+    }
     const ownedId = symbolByNode.get(node)?.id ?? (node !== sourceFile ? nodeMap.get(node) : undefined);
     const pushed = ownedId && ownedId !== ownerStack.at(-1) && !ts.isSourceFile(node);
     if (pushed) ownerStack.push(ownedId);
@@ -469,7 +523,7 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
     if (pushed) ownerStack.pop();
   };
   visit(sourceFile);
-  return { calls, heritage };
+  return { calls, heritage, uses };
 }
 
 /** Local names bound by imports from modules outside the snapshot. */
@@ -569,6 +623,9 @@ export const typescriptAdapter = {
       const { symbols, symbolByNode } = extractSymbols(sourceFile, filePath, language, nodeMap);
       perFile.set(filePath, { sourceFile, symbols, symbolByNode, language });
     }
+    // Names that can be used without a call expression (accessors, components, callbacks).
+    const callableNames = new Set();
+    if (paths.length) for (const { symbols } of perFile.values()) for (const symbol of symbols) if (symbol.kind !== 'constructor' && (CALLABLE_KINDS.has(symbol.kind) || symbol.kind === 'class')) callableNames.add(symbol.name);
     // Pass 2: relations for the requested files only.
     const output = new Map();
     for (const filePath of paths) {
@@ -581,12 +638,13 @@ export const typescriptAdapter = {
       const relations = extractRelations(entry.sourceFile, filePath, {
         checker, nodeMap, symbolByNode: entry.symbolByNode,
         moduleId: moduleSymbolId(entry.language, filePath), externalLocals: externalImportLocals(facts.imports),
-        isProjectFile: project.isProjectFile, propertyCollector
+        isProjectFile: project.isProjectFile, propertyCollector, callableNames
       });
       facts.propertyDecls = extractPropertyDecls(entry.sourceFile, filePath);
       facts.propertyRefs = propertyCollector.refs;
       facts.calls = relations.calls;
       facts.heritage = relations.heritage;
+      facts.uses = relations.uses;
       facts.diagnostics = (entry.sourceFile.parseDiagnostics ?? []).slice(0, 20).map(diagnostic => ({
         line: entry.sourceFile.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1,
         message: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ').slice(0, 200), kind: 'parse-error'

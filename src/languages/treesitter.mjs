@@ -8,24 +8,34 @@
  * are optional dependencies; when they are missing the adapters report
  * themselves unavailable and the files are listed as not analyzed.
  */
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { brotliDecompressSync } from 'node:zlib';
 
 const require = createRequire(import.meta.url);
 let runtime = null;
 const languages = new Map();
 
+/** A WASM file shipped beside the bundled build, else the one in its npm package. */
+function wasmPathOf(packageName, file) {
+  const bundled = fileURLToPath(new URL(`./wasm/${file}`, import.meta.url));
+  return existsSync(bundled) ? bundled : require.resolve(`${packageName}/${file}`);
+}
+
 export async function loadGrammar(packageName, wasmFile) {
   if (!runtime) {
     const module = await import('web-tree-sitter');
-    await module.Parser.init();
+    await module.Parser.init({ locateFile: file => wasmPathOf('web-tree-sitter', file) });
     runtime = module;
   }
-  if (!languages.has(packageName)) {
-    const wasmPath = require.resolve(`${packageName}/${wasmFile}`);
-    languages.set(packageName, await runtime.Language.load(wasmPath));
+  if (!languages.has(wasmFile)) {
+    const packed = fileURLToPath(new URL(`./wasm/${wasmFile}.br`, import.meta.url)); // the bundled build ships large grammars compressed
+    const source = existsSync(packed) ? new Uint8Array(brotliDecompressSync(readFileSync(packed))) : wasmPathOf(packageName, packageName === 'tree-sitter-wasms' ? `out/${wasmFile}` : wasmFile);
+    languages.set(wasmFile, await runtime.Language.load(source));
   }
   const parser = new runtime.Parser();
-  parser.setLanguage(languages.get(packageName));
+  parser.setLanguage(languages.get(wasmFile));
   return parser;
 }
 
