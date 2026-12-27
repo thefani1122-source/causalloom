@@ -10,6 +10,7 @@ import { planReviewIntent } from './review-intent.mjs';
 import { gitReviewState, loadWorkspace } from './workspace.mjs';
 import { engineFor } from './engine.mjs';
 import { INTEL_TOOLS, INTEL_TOOL_NAMES, IntelTools, validateIntelArgs } from './mcp/intel-tools.mjs';
+import { serveNotes } from './notes/server.mjs';
 import { COMPACT_INSTRUCTIONS, COMPACT_TOOLS, COMPACT_TOOL_NAMES, CompactTools, validateCompactArgs } from './mcp/compact-tools.mjs';
 
 const SERVER_INFO = { name: 'causalloom', version: typeof CAUSALLOOM_BUNDLED_VERSION === 'string' ? CAUSALLOOM_BUNDLED_VERSION : JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version };
@@ -428,6 +429,7 @@ export async function startMcpServer(rootPath = '.', { tools: surface = process.
 
   // Index in the background once a client has connected, so the first question does not wait for it.
   const warm = () => { intel.engine.refresh().catch(() => { /* the first tool call reports it */ }); };
+  serveNotes(intel.engine);
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false });
   let queue = Promise.resolve();
   // Legacy initialization selects process-scoped semantics. Modern requests

@@ -161,6 +161,32 @@ const WORD = /(?:\.|\?\.)\s*([A-Za-z_$][\w$]{2,})|\b([A-Za-z_$][\w$]{2,})\s*\(/g
 const vocabulary = text => new Set([...text.matchAll(WORD)].map(match => match[1] ?? match[2]).filter(word => !NOT_WORDS.has(word) && !COMMON_CALLS.has(word)));
 
 /** Unchanged implementations of the same contract, and what most of them use that this one does not. */
+const wordsOf = name => new Set(name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 1));
+/**
+ * Members of the same type with nearly the same name (`add_api_route`,
+ * `add_api_websocket_route`) that pass on state of the object this one does not.
+ */
+export function twinsOf(index, symbol) {
+  const owner = index.symbols.get(symbol.container);
+  if (!CALLABLE_KINDS.has(symbol.kind) || !owner || owner.kind === 'module') return [];
+  const words = wordsOf(symbol.name);
+  if (words.size < 2) return [];
+  const lines = (index.snapshot.contents[symbol.file] ?? '').split('\n');
+  const state = item => new Set([...lines.slice(item.startLine - 1, item.endLine).join('\n').matchAll(/\b(?:self|this|\$this)(?:\.|->)(\w+)\b(?!\s*\()/g)].map(match => match[1]));
+  const own = state(symbol);
+  const out = [];
+  for (const id of index.children.get(owner.id) ?? []) {
+    const other = index.symbols.get(id);
+    if (other.id === symbol.id || other.kind !== symbol.kind || other.file !== symbol.file) continue;
+    const theirs = wordsOf(other.name);
+    const shared = [...words].filter(word => theirs.has(word)).length;
+    if (shared < 2 || shared / new Set([...words, ...theirs]).size < 0.6) continue;
+    const missing = [...state(other)].filter(name => !own.has(name));
+    if (missing.length && missing.length <= 3) out.push({ other, missing, text: `${other.name} (line ${other.startLine}), the counterpart of ${symbol.name}, uses ${missing.join(', ')} of the object; ${symbol.name} does not` });
+  }
+  return out.length <= 2 ? out : [];
+}
+
 export function siblingsOf(index, symbol, changedIds) {
   if (!CALLABLE_KINDS.has(symbol.kind)) return null;
   const above = index.superMembers.get(symbol.id) ?? [];

@@ -7,9 +7,13 @@
  * does. The dossier prints each changed function in full with the change
  * marked, and puts those facts directly under it.
  */
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
+import { coChanges, endsIn, lastCoverage, linksOf, matches } from '../intel/links.mjs';
 import { CALLABLE_KINDS } from '../languages/contract.mjs';
+import { linkNotes } from '../notes/notes.mjs';
 import { diffHunks, readBlobs, WORKTREE } from './git-revisions.mjs';
-import { findDeviations, siblingsOf } from './deviations.mjs';
+import { findDeviations, siblingsOf, twinsOf } from './deviations.mjs';
 
 const PAGE = 45_000;
 const FULL_FUNCTION = 170;
@@ -87,8 +91,7 @@ export async function reviewDossier({ engine, root, changeSet, index, view, path
   const missingHead = shown.filter(file => file.status !== 'deleted' && index.snapshot.contents[file.path] === undefined).map(file => file.path);
   const headBlobs = comparison.head?.ref === WORKTREE || !comparison.head?.commit ? null : readBlobs(root, comparison.head.commit, missingHead);
   const { readFile } = await import('node:fs/promises');
-  const { join } = await import('node:path');
-  const headText = async file => index.snapshot.contents[file] ?? headBlobs?.get(file) ?? await readFile(join(root, file), 'utf8').catch(() => '');
+  const headText = async file => index.snapshot.contents[file] ?? headBlobs?.get(file) ?? await readFile(path.join(root, file), 'utf8').catch(() => '');
   const missingBase = shown.filter(file => file.oldPath && !changeSet.baseContents.has(file.oldPath)).map(file => file.oldPath);
   const baseBlobs = missingBase.length ? readBlobs(root, comparison.base.effective ?? comparison.base.commit, missingBase) : new Map();
 
@@ -97,6 +100,10 @@ export async function reviewDossier({ engine, root, changeSet, index, view, path
   const fields = await engine.fieldChanges(changeSet).then(result => result.fields.filter(field => field.headReferences.total && field.change !== 'type-changed'), () => []);
   const asyncItems = engine.asyncChanges(changeSet).results.filter(item => item.classification !== 'likely-equivalent');
 
+  const partners = [];
+  const report = comparison.head?.ref === WORKTREE ? await lastCoverage(root) : null;
+  const newest = report ? Math.max(0, ...await Promise.all(shown.map(file => stat(path.join(root, file.path)).then(info => info.mtimeMs, () => 0)))) : 0;
+  const coverage = report && report.at >= newest ? report : null; // an older report counts other lines
   const blocks = [];
   for (const file of shown) {
     const oldLines = file.oldPath ? (changeSet.baseContents.get(file.oldPath) ?? baseBlobs.get(file.oldPath) ?? '').split('\n') : [];
@@ -111,15 +118,20 @@ export async function reviewDossier({ engine, root, changeSet, index, view, path
       const inside = changeSet.symbols.filter(symbol => symbol.file === file.path && symbol.new && symbol.status !== 'formatting-only' && index.symbols.has(symbol.id)).map(symbol => ({ change: symbol, symbol: index.symbols.get(symbol.id) })).filter(({ symbol }) => symbol.startLine >= region[0] && symbol.startLine <= region[1] && CALLABLE_KINDS.has(symbol.kind) && !['field', 'variable'].includes(symbol.kind) && view.visible(index, symbol.id).id === symbol.id);
       const facts = [];
       for (const item of inside.slice(0, 12)) facts.push(...factsFor({ index, view, isTest, changedIds, ...item }));
+      facts.push(...linkNotes(index, file.path, region[0], region[1]).slice(0, 8));
+      if (coverage && !fresh) { const dead = (coverage.missed(file.path) ?? []).filter(line => file.hunks.some(hunk => line >= hunk.newStart && line < hunk.newStart + hunk.newCount) && line >= region[0] && line <= region[1]); if (dead.length) facts.push(`changed lines the last test run did not execute (${coverage.name}): ${dead.slice(0, 12).join(', ')}${dead.length > 12 ? ` +${dead.length - 12}` : ''}`); }
       if (!fresh) facts.push(...lostGuards(region, file.hunks, lines, oldLines));
       for (const item of deviations) if (item.file === file.path && item.line >= region[0] && item.line <= region[1]) { item.used = true; facts.push(`CHECK ${item.line}: ${item.text}`); }
       for (const item of asyncItems) { const at = item.head?.line ?? item.symbol.lines?.[0]; if (item.symbol.file === file.path && at >= region[0] && at <= region[1]) facts.push(`CHECK ${at}: ${item.kind}: ${cut(item.newBehaviour ?? '', 200)}`); }
       blocks.push({ file: file.path, head: `${file.path}:${region[0]}-${region[1]}${fresh ? ' (new file)' : ''}`, body, facts });
     }
   }
-  const leftovers = [...deviations.filter(item => !item.used && (!only || item.file.startsWith(only))).map(item => `${item.file}:${item.line} ${item.text}`)];
+  const leftovers = [...brokenLinks({ index, changeSet, baseContents: new Map([...baseBlobs, ...changeSet.baseContents]), files: inScope.filter(file => !isTest(file.path)) }), ...deviations.filter(item => !item.used && (!only || item.file.startsWith(only))).map(item => `${item.file}:${item.line} ${item.text}`)];
   const byType = ref => !['name-only', 'textual-name'].includes(ref.match?.kind) && !isTest(ref.file);
   for (const field of fields.filter(item => item.headReferences.items.some(byType)).slice(0, 12)) leftovers.push(`field ${field.owner}.${field.oldName}${field.newName && field.newName !== field.oldName ? ` → ${field.newName}` : ` (${field.change})`} is still used by its old name or type at ${field.headReferences.items.filter(byType).slice(0, 6).map(ref => `${ref.file}:${ref.line}`).join(', ')}`);
+  const history = await coChanges(root);
+  const inChange = new Set(changeSet.files.map(file => file.path));
+  for (const file of shown) for (const item of history.partners(file.path).filter(other => !inChange.has(other.file) && index.snapshot.entries.has(other.file) && other.together >= 5 && other.together >= other.of * 0.7).slice(0, 2)) partners.push(`${file.path} was changed together with ${item.file} in ${item.together} of its ${item.of} recent commits; not in this change`);
   const removed = changeSet.symbols.filter(symbol => symbol.status === 'removed' && !isTest(symbol.file));
   if (removed.length) {
     const impact = await engine.impact(index, changeSet, removed.map(symbol => ({ ...symbol })), { maxDepth: 1 });
@@ -143,6 +155,7 @@ export async function reviewDossier({ engine, root, changeSet, index, view, path
   if (number === 1 && listed.length) out.push(`Not printed: ${listed.slice(0, 25).map(file => `${file.path} (+${file.linesAdded} -${file.linesDeleted}${file.status === 'modified' ? '' : `, ${file.status}`}${mirrorOf.has(file.path) ? `, same change as ${mirrorOf.get(file.path)}` : ''})`).join(', ')}${listed.length > 25 ? ` +${listed.length - 25}` : ''}`);
   out.push(...pages[number - 1].map(text => `\n${text}`));
   if (number === pages.length && leftovers.length) out.push(`\n### Across files\n${leftovers.map(item => `  > CHECK ${item}`).join('\n')}`);
+  if (number === pages.length && partners.length) out.push(`\n### History\n${partners.slice(0, 5).map(item => `  > ${item}`).join('\n')}`);
   if (summary.dependencyChanges && number === 1) out.push(`\nDependencies: ${changeSet.dependencies.slice(0, 10).map(item => `${item.name} ${item.from ?? item.before ?? '(none)'} → ${item.to ?? item.after ?? '(none)'}`).join(', ')}`);
   if (number < pages.length) out.push(`\nPAGE ${number} OF ${pages.length}. Call review again with page: ${number + 1}; the review is not complete without it.`);
   out.push(`\n${METHOD}`);
@@ -179,12 +192,59 @@ function factsFor({ index, view, isTest, changedIds, change, symbol }) {
     for (const site of order.slice(0, max)) facts.push(`   ${site.file}:${site.line} ${cut((source(site.file)[site.line - 1] ?? '').trim(), 150)}`);
     if (order.length > max) facts.push(`   +${order.length - max} more: trace ${name}`);
   } else if (symbol.exported === false || !symbol.exported) facts.push(`${name}: no caller found${tests.size ? ' outside tests' : ''}`);
+  for (const twin of twinsOf(index, symbol)) facts.push(`CHECK ${symbol.startLine}: ${twin.text}`);
   const siblings = siblingsOf(index, symbol, changedIds);
   if (siblings?.unchanged.length) {
     facts.push(`${plural(siblings.unchanged.length, 'sibling')} of ${name} (${siblings.relation}) not changed here: ${siblings.unchanged.slice(0, 5).map(item => `${item.qualifiedName} ${item.file}:${item.startLine}`).join(', ')}${siblings.unchanged.length > 5 ? ` +${siblings.unchanged.length - 5}` : ''}`);
     if (siblings.missing.length) facts.push(`CHECK ${symbol.startLine}: most siblings of ${name} use these, it does not: ${siblings.missing.join(', ')}`);
   }
   return facts;
+}
+
+/** Names this change took away on one side while the other side of the link still uses them. */
+function brokenLinks({ index, changeSet, baseContents, files }) {
+  const links = linksOf(index);
+  const out = [];
+  const seen = new Set();
+  for (const file of files) {
+    const before = file.oldPath ? endsIn(file.oldPath, baseContents.get(file.oldPath) ?? '') : [];
+    // The routes of the base get the mount prefix that the routes of this file have now.
+    const after = endsIn(file.path, index.snapshot.contents[file.path] ?? '');
+    const isRoute = end => end.kind === 'http' && end.side === 'def';
+    const mounted = links.ends(file.path).filter(isRoute).map(end => { const plain = after.find(other => isRoute(other) && other.line === end.line); return plain && end.parts.slice(0, end.parts.length - plain.parts.length); }).find(Boolean) ?? [];
+    for (const end of before) {
+      const key = `${end.kind}\0${end.side}\0${end.method}\0${end.key}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (isRoute(end)) {
+        if (after.some(other => isRoute(other) && other.key === end.key && (other.method === end.method || !other.method))) continue;
+        end.parts = [...mounted, ...end.parts];
+        if (mounted.length) end.text = `/${mounted.join('/')}/${end.text}`.replace(/\/{2,}/g, '/');
+        const uses = links.routes.use.filter(use => use.file !== file.path && (!use.method || !end.method || use.method === end.method) && matches(end.parts, use.parts) && (use.sure || end.parts.filter(part => part !== '*').length > 1) && !links.partners(use).length);
+        if (uses.length) out.push(`route ${end.method ? `${end.method} ` : ''}${end.text} is gone, still requested at ${uses.slice(0, 4).map(use => `${use.file}:${use.line}`).join(', ')}`);
+      } else if (end.kind === 'event') {
+        const now = links.named('event', end.key);
+        const other = end.side === 'def' ? now.use : now.def;
+        if (!(end.side === 'def' ? now.def : now.use).length && other.length) out.push(`"${end.key}" is no longer ${end.side === 'def' ? 'handled' : 'sent'} anywhere, still ${end.side === 'def' ? 'sent' : 'expected'} at ${other.slice(0, 3).map(item => `${item.file}:${item.line}`).join(', ')}`);
+      }
+    }
+    const now = links.ends(file.path);
+    const added = line => (changeSet.hunksByFile?.get(file.path)?.hunks ?? []).some(hunk => line >= hunk.newStart && line < hunk.newStart + hunk.newCount);
+    for (const end of now) {
+      if (!added(end.line)) continue;
+      if (end.kind === 'env' && end.side === 'use' && !before.some(old => old.kind === 'env' && old.key === end.key)) {
+        const documented = [...links.byFile.values()].flat().filter(item => item.kind === 'env' && item.side === 'def');
+        // Only where the project keeps such a list and lists most of what it reads.
+        if (documented.length >= 3 && !documented.some(item => item.key === end.key) && !seen.has(end.key)) { seen.add(end.key); out.push(`${file.path}:${end.line} reads ${end.key}, which ${documented[0].file} does not list`); }
+      } else if (end.kind === 'column-gone') {
+        const [table, column] = end.key.split('.');
+        const users = new Set(links.named('table', table).use.filter(use => use.sql).map(use => use.file).concat(links.named('table', table).def.filter(def => !/migrat|\.sql$/i.test(def.file)).map(def => def.file)));
+        const still = [...users].flatMap(user => (index.snapshot.contents[user] ?? '').split('\n').flatMap((line, i) => (new RegExp(`\\b${column}\\b`, 'i').test(line) ? [`${user}:${i + 1}`] : [])));
+        if (still.length) out.push(`${file.path}:${end.line} removes or renames column ${table}.${column}, still named at ${still.slice(0, 5).join(', ')}${still.length > 5 ? ` +${still.length - 5}` : ''}`);
+      }
+    }
+  }
+  return out;
 }
 
 /** Conditions and error handling that left the function and did not come back in any form. */

@@ -1,6 +1,6 @@
 # CausalLoom
 
-CausalLoom has already resolved this repository's calls (TypeScript, JavaScript, Python, Rust). Ask it before running repeated searches:
+CausalLoom has already resolved this repository's calls (TypeScript, JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C, C++). Ask it before running repeated searches:
 
 - `trace {symbol}`: who calls this; `depth: 3` for what a change can affect; `direction: "callees"` for what it runs; `to` for how one function reaches another.
 - `explain {symbol}`: source, callers, callees, hierarchy and tests of one function or class.

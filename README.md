@@ -18,7 +18,7 @@ httpx/_client.py
 Not resolved: 3 other calls to something named "send" on a value of unknown type: httpx/_auth.py:83, …
 ```
 
-TypeScript and JavaScript go through the TypeScript compiler. Python and Rust go through Tree-sitter and type inference. It reads your code and never runs or changes it. Everything stays on your machine.
+TypeScript and JavaScript go through the TypeScript compiler. Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++ go through Tree-sitter and type inference. It reads your code and never runs or changes it. Everything stays on your machine.
 
 ## Install
 
@@ -58,6 +58,31 @@ node plugin/dist/causalloom.mjs trace Client.send --depth 3 --root ../httpx
 Name symbols the way you would say them: `Class.method`, `path/file.ts:name`, `path/file.ts:42`. If a name fits several symbols, the answer lists them.
 
 Answers separate what is known from what is not: `?` marks a call through an interface or base method, and calls that could not be resolved are listed as such.
+
+## Links that are not calls
+
+Two pieces of code often meet through a name: a route and the page that requests it, a table and its queries, an event and its handlers. No call graph shows that, and it is where a change in one language breaks another. `explain`, `outline` of a file and `review` list these links:
+
+| Link | Found in |
+|---|---|
+| HTTP route and the code that requests it | Express-style routers, Next.js, NestJS, FastAPI, Flask, Django, Spring, ASP.NET, Laravel, Go routers, actix and axum; requests in any language, with router prefixes and base URLs |
+| Table, its migrations and its queries | SQL files, Prisma, SQLAlchemy, Django, TypeORM, Drizzle, JPA, Rails and Laravel migrations; SQL strings and query builders |
+| Event or queue and its handlers | `emit`, `publish`, `dispatch` … against `on`, `subscribe`, `@KafkaListener` … |
+
+`review` also reports what a change disconnects: a route that is gone but still requested, a dropped column still named in code, an event nobody sends any more, a variable missing from `.env.example`, files that history says change together, and changed lines the last test run did not execute, if the project wrote a coverage report (lcov, Cobertura or Go).
+
+These links are text patterns, not types. A missing link proves nothing. In a small test they did not make a model find more bugs than text search did ([docs/verification-2026-12-27.md](./docs/verification-2026-12-27.md)); a renamed route is something it looks up anyway.
+
+## Notes while the agent works (Claude Code)
+
+An agent asks about a relationship only if it suspects one. After it reads or edits a file, the plugin adds a few lines about what that file does not show:
+
+```text
+CausalLoom, elsewhere in this repository (backend/open_webui/routers/channels.py):
+- :119 route DELETE /api/v1/channels/{id}/delete is requested at src/lib/apis/channels/index.ts:144
+```
+
+At most six lines, each said once per conversation, and nothing when there is nothing to say. A note never blocks, delays by more than a second, or asks for anything. Turn it off with `CAUSALLOOM_NOTES=off`. Whether notes make an agent's edits better has not been measured.
 
 ## Reviewing changes
 
@@ -107,8 +132,8 @@ Note: all 808 extra jinja edges are in test files, at calls where Pyright gives 
 
 ## Limits
 
-- Python and Rust types are inferred from annotations, constructors, return values and context managers. A value of any other origin stays unresolved, and is reported as unresolved.
-- Not in the graph: `eval`, reflection, string-based dispatch, generated code, dependency-injection wiring, and other languages.
+- Outside TypeScript and JavaScript, types are inferred from annotations, constructors, return values and context managers. A value of any other origin stays unresolved, and is reported as unresolved.
+- Not in the graph: `eval`, reflection, string-based dispatch, generated code, dependency-injection wiring, and languages not named above. Data flow inside functions is followed in TypeScript and JavaScript only.
 - The first question on a large repository waits for the index: about 12 s for NestJS (2,400 files, 0.8 GB of memory at peak), under 1 s for Flask. After that about 0.15 s and 0.02 s. The index is cached in `~/.cache/causalloom` (or `CAUSALLOOM_CACHE_DIR`), never in your repository.
 
 ## The review tools

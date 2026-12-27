@@ -39,6 +39,9 @@ await build({
   logLevel: 'warning'
 });
 
+// Starts on every file the agent opens, so it is its own small file.
+await build({ absWorkingDir: root, entryPoints: ['src/notes/hook.mjs'], outfile: path.join(out, 'hook.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node20', minify: true, legalComments: 'none', charset: 'utf8', logLevel: 'warning' });
+
 const typescript = path.dirname(require.resolve('typescript'));
 for (const file of (await readdir(typescript)).filter(name => /^lib\..*d\.ts$/.test(name)).sort()) await cp(path.join(typescript, file), path.join(out, 'lib', file));
 for (const [name, file] of [['web-tree-sitter', 'tree-sitter.wasm'], ['tree-sitter-python', 'tree-sitter-python.wasm'], ['tree-sitter-rust', 'tree-sitter-rust.wasm']]) await cp(require.resolve(`${name}/${file}`), path.join(out, 'wasm', file), { mode: 0 });

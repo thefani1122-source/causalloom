@@ -266,11 +266,13 @@ function resolveAll(localFacts, { contents = {} } = {}, specOf, id) {
     }
     return outside ? 'external' : null;
   };
+  /** What is known about a name in one scope. Facts from the cache are plain objects, so `toString` must not find Object's. */
+  const typed = (scope, name) => { const names = localFacts.get(scope.file)?.env[scope.id]; return names && Object.hasOwn(names, name) ? names[name] : undefined; };
   const fieldType = (type, name, seen = new Set()) => {
     const key = groupKey(type);
     if (seen.has(key)) return undefined;
     seen.add(key);
-    for (const part of groupOf(type)) { const entry = localFacts.get(part.file)?.env[part.id]?.[name]; if (entry) return { entry, file: part.file, owner: part }; }
+    for (const part of groupOf(type)) { const entry = typed(part, name); if (entry) return { entry, file: part.file, owner: part }; }
     for (const base of supers.get(key) ?? []) if (base !== 'external') { const found = fieldType(base, name, seen); if (found) return found; }
     return undefined;
   };
@@ -297,13 +299,13 @@ function resolveAll(localFacts, { contents = {} } = {}, specOf, id) {
     switch (kind) {
       case 't': if (first?.startsWith('[]')) return valueOf(first, file); // falls through
       case 'new': { const type = resolveType(first, file); return type === 'external' ? { kind: 'external' } : type ? { kind: kind === 'new' ? 'type' : 'instance', type } : null; }
-      case 'this': { const extension = localFacts.get(file).env[owner.id]?.this; return extension ? entryValue(extension, file, owner, depth) : types[0] ? { kind: owner.static && spec.staticSelf ? 'type' : 'instance', type: types[0] } : null; }
+      case 'this': { const extension = typed(owner, 'this'); return extension ? entryValue(extension, file, owner, depth) : types[0] ? { kind: owner.static && spec.staticSelf ? 'type' : 'instance', type: types[0] } : null; }
       case 'self': return types[0] ? { kind: 'type', type: types[0] } : null;
       case 'super': { const base = types[0] && (supers.get(groupKey(types[0])) ?? []); return !base?.length ? null : { kind: 'super', bases: base }; }
       case 'n': {
         for (let at = owner; at; at = symbols.get(at.container)) {
           if (!CALLABLES.has(at.kind) && at.kind !== 'module') continue;
-          const entry = localFacts.get(at.file ?? file)?.env[at.id]?.[first];
+          const entry = typed(at, first);
           if (entry) return entry[1]?.[0] === 'n' && entry[1][1] === first ? null : entryValue(entry, file, at, depth);
         }
         if (spec.bareMembers !== false) for (const type of types) {

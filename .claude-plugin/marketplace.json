@@ -8,7 +8,7 @@
     {
       "name": "causalloom",
       "source": "./plugin",
-      "description": "Code understanding for agents: callers, call paths, symbol cards and change impact for TypeScript, JavaScript, Python and Rust.",
+      "description": "Code understanding for agents: callers, call paths, symbol cards and change impact for TypeScript, JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++.",
       "category": "development"
     }
   ]

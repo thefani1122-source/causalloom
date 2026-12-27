@@ -1,7 +1,7 @@
 {
   "name": "causalloom",
-  "version": "0.7.0",
-  "description": "Code understanding for AI coding agents: call graph, impact and change analysis for TypeScript, JavaScript, Python and Rust, as an MCP server, plugin and CLI.",
+  "version": "0.8.0",
+  "description": "Code understanding for AI coding agents: call graph, impact and change analysis for TypeScript, JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++, as an MCP server, plugin and CLI.",
   "type": "module",
   "license": "MIT",
   "engines": {

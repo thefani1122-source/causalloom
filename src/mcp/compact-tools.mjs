@@ -14,6 +14,7 @@
  */
 import { CALLABLE_KINDS, RESOLUTION, TYPE_KINDS } from '../languages/contract.mjs';
 import { defaultBase, WORKTREE } from '../change/git-revisions.mjs';
+import { linkNotes } from '../notes/notes.mjs';
 import { reviewDossier } from '../change/dossier.mjs';
 
 const string = (description, maxLength = 400) => ({ type: 'string', description, maxLength });
@@ -52,7 +53,7 @@ export const COMPACT_TOOLS = [
 ];
 export const COMPACT_TOOL_NAMES = new Set(COMPACT_TOOLS.map(item => item.name));
 
-export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a type-aware index of this repository (TypeScript/JavaScript through the TypeScript compiler; Python and Rust through type inference). Use trace for who calls / what is affected / how does A reach B, explain to understand a symbol, outline to find code, review to review a diff or check a finished change. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep; calls it could not resolve are listed as such, check those. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
+export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a type-aware index of this repository (TypeScript/JavaScript through the TypeScript compiler; Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++ through type inference). Use trace for who calls / what is affected / how does A reach B, explain to understand a symbol, outline to find code, review to review a diff or check a finished change. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep; calls it could not resolve are listed as such, check those. explain, outline of a file and review also name what is linked by a string rather than a call: routes and the code that requests them, tables and queries, events and handlers; these are found by pattern, so a missing link proves nothing. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
 
 const MAX_ROWS = 220;
 const MAX_SOURCE_LINES = 220;
@@ -372,6 +373,8 @@ export class CompactTools {
       if (values.length) out.push(`\nPassed as a value: ${this.#list(values.map(use => `${use.file}:${use.line}`), 10)}`);
       if (tests.size) out.push(`\nTests: ${this.#list([...tests].sort((a, b) => b[1] - a[1]).map(([file, count]) => `${file} (${count})`), 8)}`);
     }
+    const linked = linkNotes(index, symbol.file, symbol.startLine - 6, symbol.endLine);
+    if (linked.length) out.push(`\nLinked by name: ${this.#list(linked, 10, '\n  ')}`);
     if (CALLABLE_KINDS.has(symbol.kind)) {
       const calls = new Map();
       const external = new Set();
@@ -452,7 +455,7 @@ export class CompactTools {
       if (!files.length) {
         const entry = index.snapshot.entries.get(prefix);
         const similar = [...index.fileSymbols.keys()].filter(file => file.endsWith(`/${prefix.split('/').at(-1)}`)).slice(0, 5);
-        return entry ? `${prefix} is in the repository but its language is not indexed (TypeScript, JavaScript, Python and Rust are). Read it directly.` : `Nothing indexed at "${prefix}".${similar.length ? ` Did you mean ${similar.join(', ')}?` : ''}`;
+        return entry ? `${prefix} is in the repository but its language is not indexed (TypeScript, JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++ are). Read it directly.` : `Nothing indexed at "${prefix}".${similar.length ? ` Did you mean ${similar.join(', ')}?` : ''}`;
       }
       return this.#directory(index, prefix, files);
     }
@@ -475,6 +478,7 @@ export class CompactTools {
     walk(moduleId, 0);
     const uses = [...new Set((index.importsOut.get(file) ?? []).map(item => item.resolvedFile).filter(Boolean))];
     const users = [...new Set((index.importers.get(file) ?? []).map(item => item.file))].filter(user => !this.isTest(index, user));
+    out.push(...linkNotes(index, file).slice(0, 25).map(line => `Linked ${line}`));
     if (uses.length) out.push(`Imports: ${this.#list(uses, 20)}`);
     if (users.length) out.push(`Imported by (${users.length}): ${this.#list(users, 15)}`);
     return out.slice(0, 260).join('\n');

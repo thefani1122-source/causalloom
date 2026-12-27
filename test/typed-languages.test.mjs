@@ -86,3 +86,15 @@ test('C#, PHP, Swift, Ruby and C++ resolve a member through the declared or cons
   assert.equal(calls.get('cpp/cart.cpp:5 made->save'), 'cpp/repo.cpp#Repo.save');
   assert.equal(calls.get('cpp/cart.cpp:6 size'), 'cpp/repo.h#size');
 });
+
+test('facts read back from the cache resolve names that Object also has', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'causalloom-typed-cache-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(path.join(root, 'A.java'), 'class A {\n  String toString(int a) { return ""; }\n  void go() { toString(1); constructor(); }\n}\n');
+  for (let run = 0; run < 2; run++) {
+    const engine = new Engine(root, { cacheDir: path.join(root, '.cache') });
+    const index = await engine.refresh();
+    assert.equal(index.facts.get('A.java').calls[0].resolution, 'resolved');
+    await engine.close();
+  }
+});

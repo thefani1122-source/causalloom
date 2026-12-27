@@ -1,5 +1,21 @@
 # Engineering status and next research directions
 
+## Added in v0.8 (2026-12-27)
+
+Measured in [verification-2026-12-27.md](./verification-2026-12-27.md).
+
+- Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++, through one typed adapter and a description per grammar.
+- Links that are not calls: routes and requests, tables and queries, events and handlers, environment variables; files that change together; lines the last test run missed.
+- Notes after a file is read or edited (Claude Code hook, never blocks).
+
+Not done:
+
+- **The effect of notes on edits is not measured.** On reading tasks they made no difference.
+- Links are patterns: event names held in constants, Rails `resources`, gRPC, GraphQL and routes built at run time are not linked.
+- Columns are followed only when a migration drops or renames them; a column that disappears from a `CREATE TABLE` or a Prisma model is not reported.
+- Runtime traces are not read, only coverage reports. Data flow inside functions exists for TypeScript and JavaScript only.
+- Dart and Scala are not indexed. C#, PHP, Ruby, Swift, Kotlin, C and C++ have not been compared with a compiler.
+
 ## Added in v0.6 (2026-12-25)
 
 See [verification-2026-12-25.md](./verification-2026-12-25.md).
