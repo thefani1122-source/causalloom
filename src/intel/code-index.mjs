@@ -119,10 +119,13 @@ export class CodeIndex {
     this.ts.resolver = resolver;
     const hashes = new Map(paths.map(filePath => [filePath, this.snapshot.entries.get(filePath).hash]));
     // Cheap import pre-pass, reusing previous edges for unchanged content.
+    // A file that appears or goes away can change where an unchanged import leads.
+    this.ts.pathSet = paths.join('\0');
+    const samePaths = previous?.ts.pathSet === this.ts.pathSet;
     const edges = new Map();
     for (const filePath of paths) {
       const hash = hashes.get(filePath);
-      const reusable = previous && previous.ts.configHash === this.ts.configHash && previous.ts.importEdgeHashes.get(filePath) === hash;
+      const reusable = samePaths && previous.ts.configHash === this.ts.configHash && previous.ts.importEdgeHashes.get(filePath) === hash;
       const targets = reusable ? previous.ts.importEdges.get(filePath) : typescriptAdapter.preprocessImports(filePath, files[filePath], resolver);
       edges.set(filePath, targets);
       this.ts.importEdgeHashes.set(filePath, hash);

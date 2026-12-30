@@ -43,7 +43,10 @@ if (command === 'mcp') {
   const { startMcpServer } = await import('./mcp-server.mjs');
   const args = process.argv.slice(3);
   const flag = args.find(value => value.startsWith('--tools='));
-  const directory = args.find(value => !value.startsWith('--'));
+  // --with=../frontend (repeatable): another checkout whose requests, routes and events belong to this one.
+  const linked = args.flatMap((value, i) => (value.startsWith('--with=') ? [value.slice(7)] : args[i - 1] === '--with' ? [value] : []));
+  if (linked.length) process.env.CAUSALLOOM_WITH = linked.join(path.delimiter);
+  const directory = args.find((value, i) => !value.startsWith('--') && args[i - 1] !== '--with');
   // An unexpanded placeholder means the client does not substitute variables: use its working directory.
   const root = directory && !directory.includes('${') ? directory : process.env.CLAUDE_PROJECT_DIR ?? '.';
   await startMcpServer(path.resolve(root), flag ? { tools: flag.slice(8) } : {});

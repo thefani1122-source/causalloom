@@ -1,3 +1,4 @@
+import { inSourceFolder } from './snapshot.mjs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -86,7 +87,7 @@ async function collectFallback(root) {
       if (entry.name === '.' || entry.name === '..' || entry.name === '.git') continue;
       const relative = path.posix.join(relativeDir.replaceAll('\\', '/'), entry.name).replace(/^\//, '');
       if (entry.isDirectory()) {
-        if (!entry.name.startsWith('.') && !SKIP_DIRS.has(entry.name)) stack.push(relative);
+        if (!entry.name.startsWith('.') && (!SKIP_DIRS.has(entry.name) || (/^(?:dist|build|target|coverage)$/.test(entry.name) && inSourceFolder(relativeDir)))) stack.push(relative);
         continue;
       }
       if (entry.isSymbolicLink()) { omitted.files++; omitted.symlinks.push(relative); continue; }

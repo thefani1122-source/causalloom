@@ -51,13 +51,13 @@ node plugin/dist/causalloom.mjs trace Client.send --depth 3 --root ../httpx
 | Tool | Question it answers |
 |---|---|
 | `trace` | Who calls this, up to 8 levels? What does it reach? How does A end up calling B? |
-| `explain` | What is this function or class: source, callers, callees, hierarchy, tests, in one call |
+| `explain` | What is this function or class: source, callers, callees, hierarchy, tests, last commits, in one call. Also who reads an environment variable or a `table.column`, who sends and handles an event, who requests a route |
 | `outline` | What is in this repository, folder or file? Where is the code for these words? |
 | `review` | A change with everything needed to judge it: whole functions, what was removed, the lines that call them, siblings left unchanged, and CHECK notes where it departs from the rest of the code |
 
 Name symbols the way you would say them: `Class.method`, `path/file.ts:name`, `path/file.ts:42`. If a name fits several symbols, the answer lists them.
 
-Answers separate what is known from what is not: `?` marks a call through an interface or base method, and calls that could not be resolved are listed as such.
+Answers separate what is known from what is not: `?` marks a call through an interface or base method, and calls that could not be resolved are listed as such. A caller list also names what it cannot hold: Vue and Svelte components that import the function, and computed imports that may load its file. `outline` ends with what is not in the index.
 
 ## Links that are not calls
 
@@ -70,6 +70,10 @@ Two pieces of code often meet through a name: a route and the page that requests
 | Event or queue and its handlers | `emit`, `publish`, `dispatch` … against `on`, `subscribe`, `@KafkaListener` … |
 
 `review` also reports what a change disconnects: a route that is gone but still requested, a dropped column still named in code, an event nobody sends any more, a variable missing from `.env.example`, files that history says change together, and changed lines the last test run did not execute, if the project wrote a coverage report (lcov, Cobertura or Go).
+
+Constants are followed (`io.emit(EVENTS.DONE)`), and tests that only send a request to a route are listed with its handler.
+
+If the frontend and the backend are two checkouts, name the other one: `causalloom mcp . --with=../frontend`, `--with ../frontend` on the command line, or `CAUSALLOOM_WITH=../frontend` in the environment of the plugin. Only its routes, requests, events and tables are read, not its call graph.
 
 These links are text patterns, not types. A missing link proves nothing. In a small test they did not make a model find more bugs than text search did ([docs/verification-2026-12-27.md](./docs/verification-2026-12-27.md)); a renamed route is something it looks up anyway.
 
@@ -133,6 +137,8 @@ Note: all 808 extra jinja edges are in test files, at calls where Pyright gives 
 ## Limits
 
 - Outside TypeScript and JavaScript, types are inferred from annotations, constructors, return values and context managers. A value of any other origin stays unresolved, and is reported as unresolved.
+- Calls inside Vue and Svelte components are not in the graph; the components that import a function are listed beside its callers.
+- No embeddings: `outline --query` compares words of names, paths and signatures. For a question in other words than the code uses, text search or reading is still needed.
 - Not in the graph: `eval`, reflection, string-based dispatch, generated code, dependency-injection wiring, and languages not named above. Data flow inside functions is followed in TypeScript and JavaScript only.
 - The first question on a large repository waits for the index: about 12 s for NestJS (2,400 files, 0.8 GB of memory at peak), under 1 s for Flask. After that about 0.15 s and 0.02 s. The index is cached in `~/.cache/causalloom` (or `CAUSALLOOM_CACHE_DIR`), never in your repository.
 

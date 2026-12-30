@@ -35,7 +35,7 @@ export function linkNotes(index, file, from = 1, to = Infinity) {
     const others = links.partners(end).filter(other => other.file !== file);
     if (!others.length) continue;
     if (end.kind === 'http' && end.side === 'def') out.push(`:${end.line} route ${end.method ? `${end.method} ` : ''}${end.text} is requested at ${places(others)}`);
-    else if (end.kind === 'http') { const [route] = others; const handler = index.enclosingSymbol(route.file, route.line); out.push(`:${end.line} ${cut(end.text, 60)} is served by ${route.file}:${route.line}${handler && handler.kind !== 'module' ? ` ${handler.qualifiedName}` : ''}`); }
+    else if (end.kind === 'http') { const [route] = others; const handler = index.fileSymbols.has(route.file) ? index.enclosingSymbol(route.file, route.line) : null; out.push(`:${end.line} ${cut(end.text, 60)} is served by ${route.file}:${route.line}${handler && handler.kind !== 'module' ? ` ${handler.qualifiedName}` : ''}`); }
     else if (end.kind === 'table') { const defined = others.filter(other => other.side === 'def'); const used = others.filter(other => other.side === 'use'); out.push(`:${end.line} table ${end.key}${defined.length ? ` defined in ${places(defined.slice(-3), 3)}` : ''}${used.length ? `${defined.length ? ';' : ''} queried at ${places(used)}` : ''}`); }
     else if (end.kind === 'event') out.push(`:${end.line} "${end.key}" is ${end.side === 'use' ? 'handled' : 'sent'} at ${places(others)}`);
   }

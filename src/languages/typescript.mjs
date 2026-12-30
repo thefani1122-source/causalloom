@@ -21,7 +21,7 @@ import {
 import { TsModuleResolver } from './ts-resolution.mjs';
 import { extractPropertyDecls, propertyRefCollector } from './ts-properties.mjs';
 
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 
 const isFunctionInitializer = node => !!node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
 const hasModifier = (node, kind) => !!ts.canHaveModifiers?.(node) && (ts.getModifiers(node) ?? []).some(modifier => modifier.kind === kind);
@@ -386,8 +386,38 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
   const heritage = [];
   const ownerStack = [moduleId];
 
+  /**
+   * What a local name stands for when it was taken out of something else:
+   *   const { cancel } = await import('./runner')      the export `cancel`
+   *   const Page = lazy(() => import('./Page'))        the default export
+   */
+  const origin = symbol => {
+    const declaration = symbol?.declarations?.length === 1 ? symbol.declarations[0] : null;
+    if (!declaration) return symbol;
+    let found;
+    try {
+      if (ts.isBindingElement(declaration) && ts.isObjectBindingPattern(declaration.parent) && !declaration.dotDotDotToken) {
+        const name = declaration.propertyName ?? declaration.name;
+        if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) found = checker.getTypeAtLocation(declaration.parent).getProperty(name.text);
+      } else if (ts.isVariableDeclaration(declaration) && declaration.initializer && ts.isCallExpression(declaration.initializer) && ts.isArrowFunction(declaration.initializer.arguments[0] ?? declaration)) {
+        let body = declaration.initializer.arguments[0].body;
+        let name = 'default';
+        if (ts.isCallExpression(body) && ts.isPropertyAccessExpression(body.expression) && body.expression.name.text === 'then') {
+          name = /\bdefault\s*:\s*\w+\.(\w+)/.exec(body.arguments[0]?.getText() ?? '')?.[1] ?? /=>\s*\w+\.(\w+)\s*$/.exec(body.arguments[0]?.getText() ?? '')?.[1];
+          body = body.expression.expression;
+        }
+        if (name && ts.isCallExpression(body) && body.expression.kind === ts.SyntaxKind.ImportKeyword && body.arguments[0]) {
+          const module = checker.getSymbolAtLocation(body.arguments[0]);
+          found = module && checker.getExportsOfModule(module).find(item => item.name === name);
+        }
+      }
+      if (found && (found.flags & ts.SymbolFlags.Alias)) found = checker.getAliasedSymbol(found);
+    } catch { /* keep the local name */ }
+    return found ?? symbol;
+  };
+
   const resolveCall = (call, calleeNode) => {
-    const symbol = getTargetSymbol(checker, calleeNode);
+    const symbol = origin(getTargetSymbol(checker, calleeNode));
     if (!symbol) {
       const root = rootIdentifier(ts.isCallExpression(call) || ts.isNewExpression(call) ? call.expression : call);
       if (root && externalLocals.has(root.text)) return { resolution: RESOLUTION.EXTERNAL, method: 'import-from-external-module', evidence: EVIDENCE.STATIC, to: null };
@@ -439,7 +469,7 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
     if ((ts.isCallExpression(holder) || ts.isNewExpression(holder)) && holder.expression === outer) return; // recorded as a call
     if (ts.isExpressionWithTypeArguments(holder) || ts.isJsxClosingElement(holder)) return;
     const symbol = ts.isShorthandPropertyAssignment(parent) ? checker.getShorthandAssignmentValueSymbol(parent) : getTargetSymbol(checker, node);
-    const target = symbol && (symbol.flags & ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol;
+    const target = origin(symbol && (symbol.flags & ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol);
     if (!target) return;
     const add = (declaration, kind) => {
       const to = nodeMap.get(declaration) ?? (declaration.initializer ? nodeMap.get(declaration.initializer) : undefined);

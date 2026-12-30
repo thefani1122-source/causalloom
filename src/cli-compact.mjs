@@ -14,21 +14,23 @@ export const COMPACT_COMMANDS = new Set(['outline', 'trace', 'symbol', 'review',
 export const sourceToEffectReview = (command, [first]) => command === 'review' && first !== undefined && !first.startsWith('--') && statSync(first, { throwIfNoEntry: false })?.isDirectory() === true;
 
 export const COMPACT_USAGE = `  causalloom outline [path] [--query "words"]            # map of the repository, a directory or a file
-  causalloom symbol <name>                                # source, callers, callees, hierarchy, tests
+  causalloom symbol <name>                                # source, callers, callees, tests, history; also an env variable, table.column, event or /route
   causalloom trace <name> [--callees] [--depth 3] [--to name] [--path dir] [--tests]
   causalloom review [--base main] [--head HEAD] [--path dir] [--page 2]   # a change with all it takes to judge it
   causalloom changes [--base main] [--head HEAD]          # the same change, names only
-     (all: --root <directory>, default the current one)
+     (all: --root <directory>, default the current one; --with <directory>: another checkout to link routes and events with)
 `;
 
 export async function runCompactCommand(command, argv, { out = console.log } = {}) {
   const args = {};
   const positional = [];
   let root = '.';
+  const linked = [];
   for (let i = 0; i < argv.length; i++) {
     const value = argv[i];
     const next = () => { if (i + 1 >= argv.length) throw new Error(`${value} needs a value.`); return argv[++i]; };
     if (value === '--root') root = next();
+    else if (value === '--with') linked.push(next());
     else if (value === '--callees') args.direction = 'callees';
     else if (value === '--callers') args.direction = 'callers';
     else if (value === '--depth') args.depth = Number(next());
@@ -42,6 +44,7 @@ export async function runCompactCommand(command, argv, { out = console.log } = {
   const name = command === 'symbol' ? 'explain' : command;
   if (positional.length > 1 || (positional.length && ['review', 'changes'].includes(name))) throw new Error(`${command} takes ${['review', 'changes'].includes(name) ? 'no' : 'one'} name; got: ${positional.join(' ')}`);
   if (positional.length) args[name === 'outline' ? 'path' : 'symbol'] = positional[0];
+  if (linked.length) process.env.CAUSALLOOM_WITH = linked.join(path.delimiter);
   const engine = new Engine(path.resolve(root));
   try { out(await new CompactTools(engine).call(name, validateCompactArgs(name, args))); } finally { await engine.close(); }
 }
