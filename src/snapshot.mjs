@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
+import { pathMatcher, validateProjectConfig } from './project-config.mjs';
 import path from 'node:path';
 import { git } from './workspace.mjs';
 
@@ -139,6 +140,19 @@ async function listFiles(root) {
   return { source: 'filesystem-walk', paths: paths.sort() };
 }
 
+/** `include` and `exclude` of .causalloom.json. A broken file must not stop the index: it is reported. */
+async function readScope(root) {
+  try {
+    const config = validateProjectConfig(JSON.parse(await readFile(path.join(root, '.causalloom.json'), 'utf8')));
+    return { included: pathMatcher(config.include), excluded: pathMatcher(config.exclude) };
+  } catch (error) { return error.code === 'ENOENT' ? {} : { configProblem: `.causalloom.json is not valid (${error.message}); include and exclude are ignored` }; }
+}
+function asSource(classification) {
+  if (!['build-output', 'vendored', 'generated'].includes(classification.primary)) return;
+  classification.roles = classification.roles.filter(role => !['build-output', 'vendored', 'generated'].includes(role));
+  classification.primary = classification.roles.includes('test') ? 'test' : 'source';
+}
+
 function gitInfo(root) {
   const head = git(root, ['rev-parse', '--verify', '-q', 'HEAD'])?.trim() || null;
   if (head === null && git(root, ['rev-parse', '--git-dir']) === null) return { available: false };
@@ -205,6 +219,9 @@ export function hashContent(content) {
 export async function takeSnapshot(rootPath, { limits = LIMITS, previous = null } = {}) {
   const root = path.resolve(rootPath);
   const listing = await listFiles(root);
+  const { included, excluded, configProblem } = await readScope(root);
+  const excludedPaths = excluded ? listing.paths.filter(file => excluded(file)) : [];
+  if (excluded) listing.paths = listing.paths.filter(file => !excluded(file));
   const entries = new Map();
   const contents = {};
   const omitted = { files: 0, bytes: 0, tooLarge: [], symlinks: [], readErrors: [], beyondFileLimit: 0 };
@@ -212,6 +229,9 @@ export async function takeSnapshot(rootPath, { limits = LIMITS, previous = null 
   let readCount = 0;
   for (const filePath of listing.paths.slice(0, limits.maxFiles)) {
     const classification = classifyPath(filePath);
+    // `include` in .causalloom.json: the owner says this is source, whatever its folder is called.
+    const wanted = included?.(filePath) ?? false;
+    if (wanted) asSource(classification);
     const entry = { path: filePath, ...classification, read: false, hash: null, size: null };
     entries.set(filePath, entry);
     if (!shouldRead(filePath, classification.language)) continue;
@@ -225,7 +245,7 @@ export async function takeSnapshot(rootPath, { limits = LIMITS, previous = null 
       entry.size = stat.size;
       entry.stat = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
       const prior = previous?.root === root ? previous.entries.get(filePath) : null;
-      if (prior?.primary === 'build-output' && prior.stat === entry.stat) { entries.set(filePath, prior); continue; }
+      if (!wanted && prior?.primary === 'build-output' && prior.stat === entry.stat) { entries.set(filePath, prior); continue; }
       if (prior?.read && prior.stat === entry.stat && typeof previous.contents[filePath] === 'string') {
         const content = previous.contents[filePath];
         if (bytes + Buffer.byteLength(content) <= limits.maxTotalBytes) {
@@ -242,6 +262,7 @@ export async function takeSnapshot(rootPath, { limits = LIMITS, previous = null 
       }
       const content = await readFile(path.join(root, filePath), 'utf8');
       const reclassified = classifyPath(filePath, content);
+      if (wanted) asSource(reclassified);
       entry.primary = reclassified.primary;
       entry.roles = reclassified.roles;
       if (entry.primary === 'build-output') continue;
@@ -254,6 +275,8 @@ export async function takeSnapshot(rootPath, { limits = LIMITS, previous = null 
       if (error.code !== 'ENOENT') omitted.readErrors.push({ path: filePath, message: error.message });
     }
   }
+  if (excludedPaths.length) omitted.excluded = excludedPaths.length;
+  if (configProblem) omitted.configProblem = configProblem;
   omitted.beyondFileLimit = Math.max(0, listing.paths.length - limits.maxFiles);
   const identity = createHash('sha256');
   for (const entry of [...entries.values()]) {

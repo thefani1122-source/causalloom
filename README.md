@@ -46,18 +46,45 @@ node plugin/dist/causalloom.mjs config codex
 node plugin/dist/causalloom.mjs trace Client.send --depth 3 --root ../httpx
 ```
 
-## The four tools
+## The five tools
 
 | Tool | Question it answers |
 |---|---|
-| `trace` | Who calls this, up to 8 levels? What does it reach? How does A end up calling B? |
+| `trace` | Who calls this, up to 8 levels? Which of those does no test reach, and which routes and commands do they serve? What does it reach? How does A end up calling B? Before an edit, `without: "limit"` lists the calls that pass that parameter |
 | `explain` | What is this function or class: source, callers, callees, hierarchy, tests, last commits, in one call. Also who reads an environment variable or a `table.column`, who sends and handles an event, who requests a route |
 | `outline` | What is in this repository, folder or file? Where is the code for these words? |
+| `unused` | What does nothing refer to? Code without any reference, exports only tests use, files nothing imports, and exports only their own file needs |
 | `review` | A change with everything needed to judge it: whole functions, what was removed, the lines that call them, siblings left unchanged, and CHECK notes where it departs from the rest of the code |
 
 Name symbols the way you would say them: `Class.method`, `path/file.ts:name`, `path/file.ts:42`. If a name fits several symbols, the answer lists them.
 
 Answers separate what is known from what is not: `?` marks a call through an interface or base method, and calls that could not be resolved are listed as such. A caller list also names what it cannot hold: Vue and Svelte components that import the function, and computed imports that may load its file. `outline` ends with what is not in the index.
+
+`unused` counts identifiers in code, never text in strings. Next.js and other file routes, commands, npm scripts, config files and tests are entries. A finding is marked as uncertain when its name is in a string, when a computed import may load its file, or when its initializer does something on load. Code used only from outside the repository looks unused.
+
+## What is indexed
+
+Files git tracks or would add. A folder called `build` or `dist` is skipped only if its content was written by a build. To decide yourself, put paths or patterns in `.causalloom.json`:
+
+```json
+{ "include": ["vendor/ours"], "exclude": ["src/legacy/", "**/*.gen.ts"] }
+```
+
+## Inside another program
+
+No server process is needed. The answers come as text for a model and as data:
+
+```js
+import { createEngine } from 'causalloom';
+
+const code = createEngine('/path/to/repository');
+const { text, data } = await code.impact('src/orders.ts:placeOrder');
+await code.withoutParameter('load', 'limit');
+await code.unused({ path: 'src' });
+await code.close();
+```
+
+Also `trace`, `explain`, `outline`, `review`, and `tools` with `call(name, args)` to hand the definitions to a model. `data` is filled by `trace`, `impact`, `withoutParameter`, `explain` (callers) and `unused`. It works with TypeScript 5.8 or 6; TypeScript 7 has no such API. The package is not on npm yet: `npm install github:thefani1122-source/causalloom`.
 
 ## Links that are not calls
 

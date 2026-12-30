@@ -3,7 +3,7 @@ description: Evidence-led code review using CausalLoom; read-only unless remedia
 argument-hint: [review request, optional]
 ---
 
-These steps use the review tools: start the server with `--tools=all`. With the default four tools, use `review` and `trace` instead.
+These steps use the review tools: start the server with `--tools=all`. With the default tools, use `review` and `trace` instead.
 
 Review request: $ARGUMENTS
 

@@ -1,6 +1,6 @@
 {
   "name": "causalloom",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Code review and code understanding for agents: independent readings that find bugs in a change, who calls this, what does it reach, what does this change break. Answers come from a type-aware index of TypeScript, JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++ instead of repeated text search.",
   "author": { "name": "CausalLoom" },
   "repository": "https://github.com/thefani1122-source/causalloom",

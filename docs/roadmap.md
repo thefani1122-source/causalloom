@@ -1,5 +1,24 @@
 # Engineering status and next research directions
 
+## Added in v0.10 (2026-12-30)
+
+From a second report by the same project, which wants to replace three tools of its own. It tested v0.8; its first two points were closed in v0.9.
+
+| Asked | Now |
+|---|---|
+| Index `src/build` | Done in v0.9: `outline src/build` works and `trace runLocalAgent` finds both users |
+| Follow dynamic imports | Done in v0.9: `hooksCommand` has 1 caller, `readSandboxProjectKeys` 2, as expected in the report |
+| Impact in the default tools | `trace` names what no test reaches and the routes and commands served; functions handed over as a value no longer end the chain |
+| Python and Rust in the index | Was there; the file filter the report read belongs to the older source-to-effect review |
+| `include` and `exclude` | `.causalloom.json` |
+| In-process API, no clash with the host's TypeScript | `createEngine(root)`; one shared copy with TypeScript 6 |
+| `unused` | New tool, the fifth |
+| Preview of a removed parameter | `trace` with `without` |
+
+`unused` was checked on five repositories against a plain word search, which found the first version wrong in several ways: members of returned objects, registrations that run on load, `$lib` aliases, Python offsets and Expo routes. In the reporting project (586 code files, 4,144 symbols) the final version lists 134 symbols without reference, 79 of them certain. For the 68 of these that are not merely used by other unused code, the word search agreed on 62, and the other 6 share a name with something else. 827 exports are used only in their own file. The tool this replaces reported 524 findings there; of ten sampled, none was dead code.
+
+Not checked: how much dead code it misses, and `unused` in the nine typed languages, where any use of the same name counts as a reference.
+
 ## Added in v0.9 (2026-12-30)
 
 From a report by an agent that used the plugin on a real project. No new tools.

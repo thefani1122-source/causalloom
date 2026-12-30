@@ -37,8 +37,9 @@ export class Engine {
    *   2,400-file TypeScript repository that is over 1 GB). Default 2: the base and head of one PR.
    *   semantic: options for the opt-in Pyright / rust-analyzer service (default: CAUSALLOOM_SEMANTIC).
    */
-  constructor(root, { cacheDir, maxRevisionIndexes = 2, semantic = {} } = {}) {
+  constructor(root, { cacheDir, maxRevisionIndexes = 2, semantic = {}, linked = null } = {}) {
     this.root = root;
+    this.linkedDirectories = linked;
     this.cache = new FactsCache({ root: cacheDir, repository: root });
     this.reviewState = new ReviewStateStore({ dir: this.cache.reviewStateDir, repository: root });
     this.restoredSnapshots = new Set();
@@ -82,7 +83,7 @@ export class Engine {
   /** Re-snapshot the working tree and update the index incrementally. Concurrent callers share one refresh. */
   /** Named ends (routes, requests, events) of other checkouts the user listed in CAUSALLOOM_WITH; a path in the repository cannot add one. */
   async #linkedRoots() {
-    const roots = (process.env.CAUSALLOOM_WITH ?? '').split(path.delimiter).filter(Boolean).map(dir => path.resolve(this.root, dir)).filter(dir => dir !== this.root);
+    const roots = (this.linkedDirectories ?? (process.env.CAUSALLOOM_WITH ?? '').split(path.delimiter)).filter(Boolean).map(dir => path.resolve(this.root, dir)).filter(dir => dir !== this.root);
     const linked = [];
     for (const root of new Set(roots)) linked.push({ label: path.relative(this.root, root).split(path.sep).join('/'), snapshot: await takeSnapshot(root, { previous: this.linked?.find(item => item.snapshot.root === root)?.snapshot }) });
     return linked;
