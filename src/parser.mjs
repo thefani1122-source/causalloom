@@ -1,3 +1,4 @@
+import { inSourceFolder } from './snapshot.mjs';
 import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -31,8 +32,9 @@ export function normalizeProjectPath(value) {
 }
 
 export function isCodeFile(filePath) {
-  return CODE_EXT.has(path.extname(filePath).toLowerCase()) &&
-    !/(^|\/)(node_modules|dist|build|coverage|\.next|\.git|vendor|target|\.turbo)(\/|$)/.test(filePath);
+  if (!CODE_EXT.has(path.extname(filePath).toLowerCase()) || /(^|\/)(node_modules|\.next|\.git|vendor|\.turbo)(\/|$)/.test(filePath)) return false;
+  const output = /^(.*?)(?:^|\/)(?:dist|coverage|target)\//.exec(filePath);
+  return !output || inSourceFolder(output[1]);
 }
 
 export function scriptKindFor(filePath) {

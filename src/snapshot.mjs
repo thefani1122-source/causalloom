@@ -39,8 +39,25 @@ const LANGUAGE_BY_EXT = new Map([
 export const INDEXED_LANGUAGES = new Set(['typescript', 'javascript', 'python', 'rust', 'go', 'java', 'kotlin', 'csharp', 'php', 'ruby', 'swift', 'c', 'cpp']);
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.turbo', '.vercel', '.output', 'target', 'venv', '.venv', '__pycache__', '.mypy_cache', '.pytest_cache']);
-const VENDORED_RE = /(?:^|\/)(?:node_modules|vendor|vendored|third[_-]party|bower_components|external)\//i;
-const BUILD_OUTPUT_RE = /(?:^|\/)(?:dist|build|out|target|\.next|coverage)\//;
+const VENDORED_RE = /(?:^|\/)(?:node_modules|vendor|vendored|third[_-]party|bower_components)\/|^(?:(?!(?:src|lib|java|kotlin|internal|pkg|sources?)\/)[^/]+\/)*external\//i;
+/** Inside a source folder a name such as `build` or `target` is a topic of the program, not where a tool writes. */
+export const inSourceFolder = dir => /(?:^|\/)(?:src|lib|java|kotlin|internal|pkg|sources?)(?:\/|$)/i.test(dir);
+/** What compilers and bundlers leave in the files they write. */
+const BUILT_RE = /[#@] ?sourceMappingURL=|__webpack_require__|Object\.defineProperty\(exports, ?["']__esModule["']|\b__esModule:|\b__commonJS\b|\b__toESM\b/;
+const looksBuilt = content => BUILT_RE.test(content) || (content.length > 5000 && content.length / content.split('\n').length > 200);
+
+/**
+ * Whether a file was written by a build. The folder name alone does not say:
+ * `src/build/` is source, and so is a tracked `build/` with scripts in it. Git
+ * already leaves ignored files out, so for `build` and `out` the content decides.
+ */
+function isBuildOutput(filePath, content) {
+  if (/(?:^|\/)\.next\//.test(filePath)) return true;
+  const match = /^((?:[^/]+\/)*?)(dist|build|out|target|coverage)\//.exec(filePath);
+  if (!match) return false;
+  if (!inSourceFolder(match[1]) && !/^(?:build|out)$/.test(match[2])) return true;
+  return typeof content === 'string' && looksBuilt(content);
+}
 /** `name = "…"` inside a TOML table; arrays before it are fine, the next table header ends it. */
 const tomlName = (text, table) => new RegExp(`^\\s*\\[(?:${table})\\][^\\n]*\\n(?:(?!\\s*\\[[\\w.\\-"' ]+\\]\\s*(?:#|$))[^\\n]*\\n)*?\\s*name\\s*=\\s*["']([^"']+)["']`, 'm').exec(text);
 
@@ -71,7 +88,7 @@ export function classifyPath(filePath, content) {
   const language = languageOf(filePath);
   const roles = [];
   if (VENDORED_RE.test(filePath)) roles.push('vendored');
-  if (BUILD_OUTPUT_RE.test(filePath)) roles.push('build-output');
+  if (isBuildOutput(filePath, content)) roles.push('build-output');
   const generated = GENERATED_NAME_RE.test(filePath) || (typeof content === 'string' && GENERATED_HEADER_RE.test(content.slice(0, 800)));
   if (generated) roles.push('generated');
   if (TEST_RE.test(filePath)) roles.push('test');
@@ -115,7 +132,7 @@ async function listFiles(root) {
     for (const entry of entries) {
       const relative = dir ? `${dir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) stack.push(relative);
+        if ((!SKIP_DIRS.has(entry.name) || (/^(?:dist|build|target|coverage)$/.test(entry.name) && inSourceFolder(dir))) && !entry.name.startsWith('.')) stack.push(relative);
       } else if (entry.isFile() || entry.isSymbolicLink()) paths.push(relative);
     }
   }
@@ -208,6 +225,7 @@ export async function takeSnapshot(rootPath, { limits = LIMITS, previous = null 
       entry.size = stat.size;
       entry.stat = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
       const prior = previous?.root === root ? previous.entries.get(filePath) : null;
+      if (prior?.primary === 'build-output' && prior.stat === entry.stat) { entries.set(filePath, prior); continue; }
       if (prior?.read && prior.stat === entry.stat && typeof previous.contents[filePath] === 'string') {
         const content = previous.contents[filePath];
         if (bytes + Buffer.byteLength(content) <= limits.maxTotalBytes) {
@@ -223,14 +241,15 @@ export async function takeSnapshot(rootPath, { limits = LIMITS, previous = null 
         omitted.files++; omitted.bytes += stat.size; omitted.tooLarge.push(filePath); continue;
       }
       const content = await readFile(path.join(root, filePath), 'utf8');
+      const reclassified = classifyPath(filePath, content);
+      entry.primary = reclassified.primary;
+      entry.roles = reclassified.roles;
+      if (entry.primary === 'build-output') continue;
       contents[filePath] = content;
       bytes += Buffer.byteLength(content);
       readCount++;
       entry.read = true;
       entry.hash = hashContent(content);
-      const reclassified = classifyPath(filePath, content);
-      entry.primary = reclassified.primary;
-      entry.roles = reclassified.roles;
     } catch (error) {
       if (error.code !== 'ENOENT') omitted.readErrors.push({ path: filePath, message: error.message });
     }

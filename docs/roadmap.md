@@ -1,5 +1,26 @@
 # Engineering status and next research directions
 
+## Added in v0.9 (2026-12-30)
+
+From a report by an agent that used the plugin on a real project. No new tools.
+
+| Reported | Checked | Now |
+|---|---|---|
+| Every folder named `build` is skipped, `src/build/` too | True, in three places, and the answer blamed the language | Read, unless the content shows a build wrote it |
+| Dynamic imports are missing | In part: `m.run()` was followed, `const { run } = await import()` and `lazy()` were not | Followed; computed paths are named as unknown |
+| No link between tests and code | In part: only direct calls | Also through other code, and through a route or event; lines a coverage report missed |
+| No link between backend and frontend | In part: literal names only, one checkout | Constants are followed; a second checkout with `--with` |
+| Who reads an environment variable or a column | True | `explain NAME`, `explain table.column` |
+| Why code was made (git history) | True | Last commits of the function in `explain` |
+| It does not say what it did not see | True | In `outline`, and beside caller lists |
+
+Found while checking:
+
+- In a running server, an import of a file that did not exist yet stayed unresolved after the file was created. An agent that adds a file met this every time.
+- In open-webui, 248 of 344 exported TypeScript and JavaScript functions had no caller in the answer although Svelte components use them. The components are now listed. For three functions the count was compared with a separate text search and was equal.
+
+Not done: embeddings (a model download and a second index, without evidence that they help an agent that can search), calls inside Vue and Svelte components as graph edges, and any test of whether this makes a model find more bugs.
+
 ## Added in v0.8 (2026-12-27)
 
 Measured in [verification-2026-12-27.md](./verification-2026-12-27.md).
@@ -12,7 +33,6 @@ Not done:
 
 - **The effect of notes on edits is not measured.** On reading tasks they made no difference.
 - Links are patterns: event names held in constants, Rails `resources`, gRPC, GraphQL and routes built at run time are not linked.
-- Columns are followed only when a migration drops or renames them; a column that disappears from a `CREATE TABLE` or a Prisma model is not reported.
 - Runtime traces are not read, only coverage reports. Data flow inside functions exists for TypeScript and JavaScript only.
 - Dart and Scala are not indexed. C#, PHP, Ruby, Swift, Kotlin, C and C++ have not been compared with a compiler.
 

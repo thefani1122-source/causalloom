@@ -109,8 +109,8 @@ function dependencyChanges(filePath, oldText, newText) {
   return changes;
 }
 
-function categoryOf(filePath) {
-  const { primary } = classifyPath(filePath);
+function categoryOf(filePath, index) {
+  const { primary } = index.snapshot.entries.get(filePath) ?? classifyPath(filePath);
   if (primary === 'dependency-manifest' || primary === 'dependency-lock') return 'dependencies';
   if (primary === 'migration' || primary === 'schema') return 'database-and-schema';
   if (primary === 'build-output') return 'generated';
@@ -172,7 +172,7 @@ export function analyzeChange({ root, index, adapters, base, head = WORKTREE, us
     const deleted = hunkInfo.hunks.reduce((sum, hunk) => sum + hunk.oldCount, 0);
     const file = {
       path: filePath, oldPath: entry.oldPath, status: entry.status, ...(entry.similarity ? { similarity: entry.similarity } : {}),
-      category: categoryOf(filePath), language: classification.language, roles: classification.roles,
+      category: categoryOf(filePath, index), language: classification.language, roles: classification.roles,
       linesAdded: added, linesDeleted: deleted, binary: hunkInfo.binary, hunks: hunkInfo.hunks.length,
       package: packageFor(index.snapshot.packages, filePath)?.name ?? null,
       symbolChanges: 0

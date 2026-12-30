@@ -10,12 +10,14 @@
  *
  * Nothing here writes to the repository. The facts cache lives outside it.
  */
+import path from 'node:path';
 import { analyzeFiles } from './analyzer.mjs';
 import { analyzeChange, packagePublicFiles } from './change/changeset.mjs';
 import { checkedOut, snapshotAtRevision, WORKTREE } from './change/git-revisions.mjs';
 import { computeImpact } from './change/impact.mjs';
 import { analyzeFieldChanges } from './change/fields.mjs';
 import { analyzeAsyncChanges } from './change/async-diff.mjs';
+import { forgetLinks } from './intel/links.mjs';
 import { FactsCache } from './intel/cache.mjs';
 import { CodeIndex } from './intel/code-index.mjs';
 import { loadAdapters } from './languages/registry.mjs';
@@ -78,13 +80,29 @@ export class Engine {
   }
 
   /** Re-snapshot the working tree and update the index incrementally. Concurrent callers share one refresh. */
+  /** Named ends (routes, requests, events) of other checkouts the user listed in CAUSALLOOM_WITH; a path in the repository cannot add one. */
+  async #linkedRoots() {
+    const roots = (process.env.CAUSALLOOM_WITH ?? '').split(path.delimiter).filter(Boolean).map(dir => path.resolve(this.root, dir)).filter(dir => dir !== this.root);
+    const linked = [];
+    for (const root of new Set(roots)) linked.push({ label: path.relative(this.root, root).split(path.sep).join('/'), snapshot: await takeSnapshot(root, { previous: this.linked?.find(item => item.snapshot.root === root)?.snapshot }) });
+    return linked;
+  }
+
   async refresh({ signal } = {}) {
     if (this.refreshing) return this.refreshing;
     this.refreshing = (async () => {
       const snapshot = await takeSnapshot(this.root, { previous: this.index?.snapshot });
-      if (this.index && this.index.snapshot.id === snapshot.id) return this.index;
+      const linked = await this.#linkedRoots();
+      const sameLinks = linked.map(item => item.snapshot.id).join() === (this.linked ?? []).map(item => item.snapshot.id).join();
+      this.linked = linked;
+      if (this.index && this.index.snapshot.id === snapshot.id) {
+        if (!sameLinks) { this.index.linked = linked; forgetLinks(this.index); }
+        this.index.snapshot.git = snapshot.git; // a commit changes this without changing a file
+        return this.index;
+      }
       const previous = this.index;
       const index = await CodeIndex.build(snapshot, { previous, cache: this.cache, signal });
+      index.linked = linked;
       this.index = index;
       // Retention: once per engine, in the background, remove cache entries unused for 30 days and
       // temporary files of interrupted writes. A failure here changes nothing for the review.

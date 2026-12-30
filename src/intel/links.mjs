@@ -59,6 +59,18 @@ export function endsIn(file, text) {
       add('table', 'def', m[1].toLowerCase(), line);
       for (const gone of m[2].matchAll(/\b(?:drop\s+column|rename\s+column)\s+(?:if\s+exists\s+)?[`"[]?(\w+)/gi)) add('column-gone', 'def', `${m[1].toLowerCase()}.${gone[1].toLowerCase()}`, line);
     });
+    each('create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?(?:[`"\\[]?\\w+[`"\\]]?\\.)?[`"\\[]?(\\w+)[`"\\]]?\\s*\\(', 'i', m => {
+      const from = m.index + m[0].length;
+      let depth = 1; let at = from; let part = from;
+      const column = end => { const name = /^\s*(?:--[^\n]*\n\s*)*[`"[]?(\w+)[`"\]]?\s+\S/.exec(text.slice(part, end)); if (name && !/^(?:primary|foreign|unique|constraint|key|index|check|exclude|like|fulltext|partition)$/i.test(name[1])) add('column', 'def', `${m[1].toLowerCase()}.${name[1].toLowerCase()}`, lineAt(part + name[0].lastIndexOf(name[1]))); };
+      for (; at < text.length && depth; at++) { const c = text[at]; if (c === '(') depth++; else if (c === ')') { if (!--depth) column(at); } else if (c === ',' && depth === 1) { column(at); part = at + 1; } else if (c === "'") { const end = text.indexOf("'", at + 1); if (end > 0) at = end; } else if (c === '-' && text[at + 1] === '-') { const end = text.indexOf('\n', at); at = end < 0 ? text.length : end; } }
+    });
+    each('alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?(?:[`"\\[]?\\w+[`"\\]]?\\.)?[`"\\[]?(\\w+)[`"\\]]?\\s+add\\s+(?:column\\s+)?(?:if\\s+not\\s+exists\\s+)?(?!constraint|primary|foreign|unique|index|check)[`"\\[]?(\\w+)', 'i', (m, line) => add('column', 'def', `${m[1].toLowerCase()}.${m[2].toLowerCase()}`, line));
+    if (extension === '.prisma') each('^model\\s+(\\w+)\\s*\\{([^}]*)\\}', 'm', m => {
+      const table = (/@@map\("(\w+)"\)/.exec(m[2])?.[1] ?? m[1]).toLowerCase();
+      const first = m.index + m[0].indexOf('{') + 1;
+      for (const field of m[2].matchAll(/^[ \t]*(\w+)[ \t]+\w.*$/gm)) { const mapped = /@map\("(\w+)"\)/.exec(field[0])?.[1]; add('column', 'def', `${table}.${(mapped ?? field[1]).toLowerCase()}`, lineAt(first + field.index + field[0].indexOf(field[1])), { field: field[1] }); }
+    });
     if (extension === '.prisma') each('^model\\s+(\\w+)\\s*\\{([^}]*)\\}', 'm', (m, line) => add('table', 'def', (/@@map\("(\w+)"\)/.exec(m[2])?.[1] ?? m[1]).toLowerCase(), line, { model: m[1] }));
     return out;
   }
@@ -139,29 +151,70 @@ export function endsIn(file, text) {
   each(`(?:\\.(?:from|table)|\\bknex|\\bDB::table)\\(\\s*${STRING}`, '', (m, line) => add('table', 'use', m[2].toLowerCase(), line, { sql: true }));
   each('\\b(?:prisma|db|tx|this\\.prisma)\\.(\\w+)\\.(?:find\\w*|create\\w*|update\\w*|upsert|delete\\w*|count|aggregate|groupBy)\\(', '', (m, line) => add('table', 'use', m[1].toLowerCase(), line, { sql: true, model: m[1] }));
 
+  // Columns named in a migration or a model belong to the table named last before them.
+  const tables = out.filter(end => end.kind === 'table' && end.side === 'def').sort((a, b) => a.line - b.line);
+  if (tables.length) each(`\\b(?:(?:sa\\.|db\\.)?(?:Column|mapped_column)\\(\\s*["'](\\w+)["']|\\$table->\\w+\\(\\s*["'](\\w+)["']|t\\.\\w+\\s+:(\\w+))`, '', (m, line) => { const table = tables.filter(end => end.line <= line).at(-1); if (table) add('column', 'def', `${table.key}.${(m[1] ?? m[2] ?? m[3]).toLowerCase()}`, line); });
+
   // Events and queues --------------------------------------------------------
   each(`(?:\\.|\\b)(emit|emitAsync|publish|dispatch|broadcast|trigger|sendToQueue|enqueue|produce|sendMessage)\\(\\s*${STRING}`, '', (m, line) => { if (!COMMON_EVENTS.test(m[3]) && m[3].length > 3) add('event', 'use', m[3], line); });
   each(`(?:\\.(?:on|once|addListener|subscribe|consume|listen|process)|@(?:OnEvent|EventPattern|MessagePattern|KafkaListener|RabbitListener|SubscribeMessage|Process))\\(\\s*(?:\\w+\\s*=\\s*)?\\{?\\s*${STRING}`, '', (m, line) => { if (!COMMON_EVENTS.test(m[2]) && m[2].length > 3) add('event', 'def', m[2], line); });
 
+  // The same with a constant for the name: `io.emit(EVENTS.DONE)`. linksOf() looks up its value.
+  const constant = '((?:[A-Za-z_$][\\w$]*(?:\\.|::))*[A-Za-z_$][\\w$]*)\\s*[,)]';
+  const isConstant = name => /^[A-Z][A-Z0-9_]{2,}$/.test(name.split(/\.|::/).at(-1)) || /^[A-Z]\w+(?:\.|::)\w+$/.test(name);
+  each(`(?:\\.|\\b)(?:emit|emitAsync|publish|dispatch|broadcast|trigger|sendToQueue|enqueue|produce|sendMessage)\\(\\s*${constant}`, '', (m, line) => { if (isConstant(m[1])) add('event', 'use', null, line, { ref: m[1] }); });
+  each(`(?:\\.(?:on|once|off|addListener|subscribe|consume|listen|process)|@(?:OnEvent|EventPattern|MessagePattern|KafkaListener|RabbitListener|SubscribeMessage|Process))\\(\\s*(?:\\w+\\s*=\\s*)?${constant}`, '', (m, line) => { if (isConstant(m[1])) add('event', 'def', null, line, { ref: m[1] }); });
+
   // Environment --------------------------------------------------------------
   each(`(?:process\\.env\\.|import\\.meta\\.env\\.)([A-Z][A-Z0-9_]{2,})`, '', (m, line) => add('env', 'use', m[1], line));
   each(`(?:process\\.env\\[|os\\.environ(?:\\.get)?[\\[(]|os\\.getenv\\(|os\\.(?:Getenv|LookupEnv)\\(|System\\.getenv\\(|ENV(?:\\.fetch\\(|\\[)|\\benv(?:::var)?\\(|GetEnvironmentVariable\\()\\s*["']([A-Z][A-Z0-9_]{2,})["']`, '', (m, line) => add('env', 'use', m[1], line));
+  each('\\{([^{}]*)\\}\\s*=\\s*(?:process|import\\.meta)\\.env\\b(?!\\s*[.\\[])', '', m => { for (const name of m[1].matchAll(/(?:^|,)\s*([A-Z][A-Z0-9_]{2,})\b/g)) add('env', 'use', name[1], lineAt(m.index + 1 + name.index + name[0].indexOf(name[1]))); });
   return out;
 }
 
+/** Values of the constants that event names are written with; a name with several values is left out unless its own file decides. */
+function resolveConstants(ends, contents) {
+  const wanted = new Map();
+  for (const end of ends) if (end.ref) { const name = end.ref.split(/\.|::/).at(-1); if (!wanted.has(name)) wanted.set(name, []); }
+  if (!wanted.size) return;
+  const any = new RegExp(`(?<![\\w$.])(${[...wanted.keys()].map(name => name.replace(/\$/g, '\\$')).join('|')})\\b\\s*(?::\\s*[\\w.<>&' |]+?)?\\s*(?::|=)\\s*["'\`]([^"'\`\\n]{1,120})["'\`]`, 'g');
+  for (const [file, text] of contents) if (/["'`]/.test(text)) for (const match of text.matchAll(any)) wanted.get(match[1])?.push({ file, value: match[2] });
+  for (const end of ends) {
+    if (!end.ref) continue;
+    const path = end.ref.split(/\.|::/);
+    let found = wanted.get(path.at(-1));
+    const own = found.filter(item => item.file === end.file);
+    if (own.length) found = own;
+    else if (path.length > 1) { const named = found.filter(item => new RegExp(`\\b${path.at(-2)}\\b`).test(contents.get(item.file) ?? '')); if (named.length) found = named; }
+    const values = new Set(found.map(item => item.value));
+    if (values.size === 1 && !COMMON_EVENTS.test([...values][0])) end.key = [...values][0];
+  }
+}
+
 const cache = new WeakMap();
+export const forgetLinks = index => cache.delete(index);
 /**
  * All links of an index: `partners(end)` gives the other ends of one. Computed once, on first use.
  */
 export function linksOf(index) {
   if (cache.has(index)) return cache.get(index);
   const byFile = new Map();
+  const tests = new Map();
   for (const [file, text] of Object.entries(index.snapshot.contents)) {
     const role = index.snapshot.entries.get(file)?.primary;
-    if (['test', 'vendored', 'generated', 'build-output', 'docs'].includes(role)) continue;
+    if (['vendored', 'generated', 'build-output', 'docs'].includes(role)) continue;
     const ends = endsIn(file, text);
-    if (ends.length) byFile.set(file, ends);
+    if (ends.length) (role === 'test' ? tests : byFile).set(file, ends);
   }
+  const contents = new Map(Object.entries(index.snapshot.contents));
+  // Other checkouts the user named (a frontend beside its backend): only their named ends are read.
+  for (const { label, snapshot } of index.linked ?? []) for (const [file, text] of Object.entries(snapshot.contents)) {
+    if (['test', 'vendored', 'generated', 'build-output', 'docs'].includes(snapshot.entries.get(file)?.primary)) continue;
+    const ends = endsIn(file, text).map(end => ({ ...end, file: `${label}/${file}` }));
+    if (ends.length) byFile.set(`${label}/${file}`, ends);
+    contents.set(`${label}/${file}`, text);
+  }
+  resolveConstants([...byFile.values(), ...tests.values()].flat(), contents);
   // Routes of a file get the prefix their router is mounted under.
   const prefixes = new Map();
   const files = [...byFile.keys()];
@@ -178,14 +231,16 @@ export function linksOf(index) {
   const bases = new Map();
   for (const ends of byFile.values()) for (const end of ends) if (end.kind === 'base') { const old = bases.get(end.key); bases.set(end.key, !old || old.join('/') === end.parts.join('/') ? end.parts : []); }
   for (const ends of byFile.values()) for (const end of ends) if (end.base && bases.get(end.base)?.length) { end.parts = [...bases.get(end.base), ...end.parts]; end.key = `/${end.parts.join('/')}`; }
-  const links = new Links(byFile);
+  const links = new Links(byFile, [...tests.values()].flat(), contents);
   cache.set(index, links);
   return links;
 }
 
 export class Links {
-  constructor(byFile) {
+  constructor(byFile, tests = [], contents = new Map()) {
     this.byFile = byFile;
+    this.tests = tests;
+    this.contents = contents;
     this.index = new Map();
     this.routes = { def: [], use: [] };
     const models = new Map();
@@ -193,6 +248,7 @@ export class Links {
     for (const ends of byFile.values()) for (const end of ends) {
       if (end.kind === 'http') { this.routes[end.side].push(end); continue; }
       if (end.kind === 'table' && end.model && end.side === 'use') end.key = models.get(end.key) ?? end.key;
+      if (!end.key) continue;
       const key = `${end.kind}\0${end.key}`;
       if (!this.index.has(key)) this.index.set(key, { def: [], use: [] });
       this.index.get(key)[end.side].push(end);
@@ -202,8 +258,29 @@ export class Links {
   ends(file) { return this.byFile.get(file) ?? []; }
   named(kind, key) { return this.index.get(`${kind}\0${key}`) ?? { def: [], use: [] }; }
 
+  /** Tests that request a route or send an event, without calling the code by name. */
+  testsOf(end) {
+    if (end.kind === 'http' && end.side === 'def') return this.tests.filter(use => use.kind === 'http' && use.side === 'use' && (!end.method || !use.method || end.method === use.method) && matches(end.parts, use.parts) && this.#best(use).some(route => route.key === end.key));
+    if (end.kind === 'event' && end.key) return this.tests.filter(use => use.kind === 'event' && use.key === end.key);
+    return [];
+  }
+
+  /** Lines of code that name a column, those in files that use its table first. */
+  readersOf(table, column) {
+    const camel = column.replace(/_(\w)/g, (_, letter) => letter.toUpperCase());
+    const word = new RegExp(`(?<![\\w$])(?:${column}|${camel})(?![\\w$])`, 'i');
+    const near = new Set([...this.named('table', table).use, ...this.named('table', table).def].map(end => end.file));
+    const out = [];
+    for (const [file, text] of this.contents) {
+      if (/\.(?:sql|prisma|json|toml|md)$|(?:^|\/)(?:migrations?|migrate|alembic)\//i.test(file) || !word.test(text)) continue;
+      text.split('\n').forEach((line, i) => { if (word.test(line) && !/^\s*(?:\/\/|\*|#)/.test(line)) out.push({ file, line: i + 1, near: near.has(file), text: line.trim() }); });
+    }
+    return out.sort((a, b) => Number(b.near) - Number(a.near));
+  }
+
   /** The ends this one connects to; empty when nothing in the repository answers it. */
   partners(end) {
+    if (!end.key) return [];
     if (end.kind === 'http') {
       const fits = (route, request) => (!route.method || !request.method || route.method === request.method) && matches(route.parts, request.parts) && (request.sure || route.parts.filter(part => part !== '*').length > 1);
       const found = this.routes[end.side === 'def' ? 'use' : 'def'].filter(other => other.file !== end.file && (end.side === 'def' ? fits(end, other) : fits(other, end)));
@@ -228,7 +305,7 @@ export class Links {
 // ---------------------------------------------------------------------------
 // History and test coverage
 
-const git = (root, args) => new Promise(resolve => execFile('git', args, { cwd: root, maxBuffer: 64 << 20, timeout: 8000, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } }, (error, stdout) => resolve(error ? '' : stdout)));
+const git = (root, args, timeout = 8000) => new Promise(resolve => execFile('git', args, { cwd: root, maxBuffer: 64 << 20, timeout, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } }, (error, stdout) => resolve(error ? '' : stdout)));
 const NOT_A_PARTNER = /(?:^|\/)(?:package(?:-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.(?:toml|lock)|go\.(?:mod|sum)|CHANGELOG[^/]*|[^/]*\.lock|composer\.json|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?)$|\.(?:md|snap|svg|png|txt)$/i;
 
 /** Files that usually change in the same commit. `partners(file)` → [{ file, together, of }]. */
@@ -270,4 +347,20 @@ export function parseCoverage(text, { name = '', root = '', at = 0 } = {}) {
   else { let file = ''; for (const line of text.split('\n')) { if (line.startsWith('SF:')) file = local(line.slice(3).trim()); else if (line.startsWith('DA:')) { const [number, hits] = line.slice(3).split(','); note(file, +number, +hits); } } }
   const find = file => (seen.has(file) ? file : [...seen].find(other => other.endsWith(`/${file}`) || file.endsWith(`/${other}`)));
   return { name, at, missed: file => { const key = find(file); return key ? [...(missed.get(key) ?? [])].sort((a, b) => a - b) : null; } };
+}
+
+/**
+ * The last commits that touched some lines, newest first, with the first line
+ * of what the author wrote about them. By line where the file is unchanged
+ * since the last commit, otherwise for the whole file.
+ */
+export async function historyOf(root, file, from, to, { dirty = false } = {}) {
+  const format = '--format=%x00%h%x01%as%x01%s%x01%b';
+  const byLine = dirty ? '' : await git(root, ['log', '-n', '4', '--no-patch', format, `-L${from},${to}:${file}`], 1500);
+  const text = byLine || await git(root, ['log', '-n', '4', '--no-merges', format, '--', file], 1500);
+  return { lines: Boolean(byLine), commits: text.split('\0').filter(Boolean).map(block => {
+    const [hash, date, subject, body = ''] = block.split('\x01');
+    const why = body.split(/\n\s*\n/).map(part => part.replace(/\s+/g, ' ').trim()).find(part => part.length > 20 && !/^(?:co-authored-by|signed-off-by|reviewed-by|\* |- \[|https?:)/i.test(part)) ?? '';
+    return { hash, date, subject, why: why.replace(/^[-*] /, '') };
+  }) };
 }

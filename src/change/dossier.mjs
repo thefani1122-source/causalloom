@@ -201,6 +201,12 @@ function factsFor({ index, view, isTest, changedIds, change, symbol }) {
   return facts;
 }
 
+function stillNamed(links, key) {
+  const [table, column] = key.split('.');
+  const still = links.readersOf(table, column).filter(item => item.near).map(item => `${item.file}:${item.line}`);
+  return still.length ? `still named at ${still.slice(0, 5).join(', ')}${still.length > 5 ? ` +${still.length - 5}` : ''}` : '';
+}
+
 /** Names this change took away on one side while the other side of the link still uses them. */
 function brokenLinks({ index, changeSet, baseContents, files }) {
   const links = linksOf(index);
@@ -214,8 +220,9 @@ function brokenLinks({ index, changeSet, baseContents, files }) {
     const mounted = links.ends(file.path).filter(isRoute).map(end => { const plain = after.find(other => isRoute(other) && other.line === end.line); return plain && end.parts.slice(0, end.parts.length - plain.parts.length); }).find(Boolean) ?? [];
     for (const end of before) {
       const key = `${end.kind}\0${end.side}\0${end.method}\0${end.key}`;
-      if (seen.has(key)) continue;
+      if (!end.key || seen.has(key)) continue;
       seen.add(key);
+      if (end.kind === 'column' && !links.named('column', end.key).def.length) { const text = stillNamed(links, end.key); if (text) out.push(`${file.path} no longer has column ${end.key}, ${text}`); }
       if (isRoute(end)) {
         if (after.some(other => isRoute(other) && other.key === end.key && (other.method === end.method || !other.method))) continue;
         end.parts = [...mounted, ...end.parts];
@@ -237,10 +244,8 @@ function brokenLinks({ index, changeSet, baseContents, files }) {
         // Only where the project keeps such a list and lists most of what it reads.
         if (documented.length >= 3 && !documented.some(item => item.key === end.key) && !seen.has(end.key)) { seen.add(end.key); out.push(`${file.path}:${end.line} reads ${end.key}, which ${documented[0].file} does not list`); }
       } else if (end.kind === 'column-gone') {
-        const [table, column] = end.key.split('.');
-        const users = new Set(links.named('table', table).use.filter(use => use.sql).map(use => use.file).concat(links.named('table', table).def.filter(def => !/migrat|\.sql$/i.test(def.file)).map(def => def.file)));
-        const still = [...users].flatMap(user => (index.snapshot.contents[user] ?? '').split('\n').flatMap((line, i) => (new RegExp(`\\b${column}\\b`, 'i').test(line) ? [`${user}:${i + 1}`] : [])));
-        if (still.length) out.push(`${file.path}:${end.line} removes or renames column ${table}.${column}, still named at ${still.slice(0, 5).join(', ')}${still.length > 5 ? ` +${still.length - 5}` : ''}`);
+        const text = stillNamed(links, end.key);
+        if (text) out.push(`${file.path}:${end.line} removes or renames column ${end.key}, ${text}`);
       }
     }
   }

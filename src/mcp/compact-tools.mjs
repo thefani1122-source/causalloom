@@ -14,6 +14,9 @@
  */
 import { CALLABLE_KINDS, RESOLUTION, TYPE_KINDS } from '../languages/contract.mjs';
 import { defaultBase, WORKTREE } from '../change/git-revisions.mjs';
+import { hiddenCallers, notIndexed, whyNotIndexed } from '../intel/blind-spots.mjs';
+import { historyOf, lastCoverage, linksOf } from '../intel/links.mjs';
+import { explainName, mentions } from './names.mjs';
 import { linkNotes } from '../notes/notes.mjs';
 import { reviewDossier } from '../change/dossier.mjs';
 
@@ -32,7 +35,7 @@ export const COMPACT_TOOLS = [
     path: string('Directory or file, relative to the repository.'),
     query: string('Words to search in symbol names, paths and signatures, e.g. "retry backoff".')
   }),
-  tool('explain', 'Explain a symbol', 'Understand one function, method or class in a single call: source, signature, who calls it, what it calls, what it implements or overrides, and tests that use it. Use instead of opening the file and grepping for usages.', {
+  tool('explain', 'Explain a symbol', 'Understand one function, method or class in a single call: source, signature, who calls it, what it calls, what it implements or overrides, tests that reach it, and the last commits that changed it. Also takes a name that is no symbol: an environment variable, table, table.column, event name or route ("POST /api/orders/:id") - who defines it and who uses it. Use instead of opening the file and grepping for usages.', {
     symbol: string(SYMBOL),
     source: { type: 'boolean', description: 'Include the source (default true).' }
   }, ['symbol']),
@@ -95,8 +98,17 @@ export class CompactTools {
     if (name === 'review') return this.review(args);
     if (name === 'changes') return this.changes(args);
     const index = await this.engine.refresh({ signal });
+    // A route, or a variable, column or event that is not a symbol as well.
+    if (args.symbol && /^(?:[A-Z]+\s+)?\/\S/.test(args.symbol.trim())) { const found = explainName(index, args.symbol); if (found) return found; }
     try { return await this[name](index, args); }
-    catch (error) { if (error instanceof SymbolChoice) return error.message; throw error; }
+    catch (error) {
+      if (!(error instanceof SymbolChoice)) throw error;
+      if (!error.unknown) return error.message;
+      const found = explainName(index, args.symbol);
+      if (found) return found;
+      const places = mentions(linksOf(index), args.symbol.trim());
+      return `${error.message}${places.length ? `\nThe word is in the text of: ${places.slice(0, 8).map(item => `${item.file}:${item.line}`).join(', ')}${places.length > 8 ? ` +${places.length - 8}` : ''}` : ''}`;
+    }
   }
 
   // -- naming ---------------------------------------------------------------
@@ -146,7 +158,7 @@ export class CompactTools {
       const caseless = all.filter(symbol => symbol.qualifiedName.toLowerCase() === lower || symbol.name.toLowerCase() === lower);
       if (caseless.length === 1) return caseless[0];
       const options = [...new Set([...caseless, ...near])].slice(0, 8);
-      throw new SymbolChoice(`No symbol named "${text}".${options.length ? ` Closest:\n${options.map(symbol => `  ${symbol.qualifiedName}  ${symbol.kind}  ${this.at(symbol)}`).join('\n')}` : ' Try outline with a query.'}`);
+      throw Object.assign(new SymbolChoice(`No symbol named "${text}".${options.length ? ` Closest:\n${options.map(symbol => `  ${symbol.qualifiedName}  ${symbol.kind}  ${this.at(symbol)}`).join('\n')}` : ' Try outline with a query.'}`), { unknown: true });
     }
     found = [...new Set(found)];
     // Tests, getter/setter pairs and declarations beside their implementation do not make a name ambiguous.
@@ -257,8 +269,9 @@ export class CompactTools {
       const gaps = new Map();
       for (const row of depth > 1 ? entries : []) if (row.depth < depth && !isTest(row) && row.symbol.name !== symbol.name && !gaps.has(row.symbol.name)) { const count = this.unresolvedNamesakes(index, row.symbol).length; if (count) gaps.set(row.symbol.name, count); }
       if (gaps.size) { const list = [...gaps].sort((a, b) => b[1] - a[1]); out.push(`L2 and deeper may be incomplete: unresolved calls to ${list.slice(0, 6).map(([name, count]) => `.${name} ×${count}`).join(', ')}${list.length > 6 ? ` +${list.length - 6} names` : ''}, on values of unknown type.`); }
-      const skipped = (index.snapshot.omitted?.files ?? 0) + (index.snapshot.omitted?.beyondFileLimit ?? 0);
-      if (skipped) out.push(`${plural(skipped, 'file')} not indexed (symlink, unreadable or over the size limit).`);
+      const hidden = hiddenCallers(index, symbol);
+      if (hidden.length) out.push(`Not in this list: ${hidden.join('; ')}.`);
+      if (!shown.length) { const missing = notIndexed(index); if (missing) out.push(missing); }
     } else {
       for (const [kind, names] of outside) { const list = [...names]; out.push(`\n${kind === 'external' ? 'Library calls' : 'Unresolved'}: ${list.slice(0, 25).map(([name, lines]) => (kind === 'external' ? name : `${name} ${lineList(lines, 3)}`)).join(', ')}${list.length > 25 ? ` +${list.length - 25}` : ''}`); }
     }
@@ -323,7 +336,7 @@ export class CompactTools {
 
   // -- explain --------------------------------------------------------------
 
-  explain(index, { symbol: text, source = true }) {
+  async explain(index, { symbol: text, source = true }) {
     const symbol = this.resolve(index, text);
     if (symbol.kind === 'module') return this.outline(index, { path: symbol.file });
     const out = [];
@@ -371,8 +384,14 @@ export class CompactTools {
       out.push(`\n${symbol.kind === 'class' ? 'Constructed by' : 'Called by'} (${callers.size}): ${list.length ? this.#list(list, 25, '\n  ') : 'nothing in non-test code'}${unknown.length ? `\n  + ${plural(unknown.length, 'unresolved call')} to a "${symbol.name}": ${unknown.slice(0, 5).map(site => `${site.file}:${site.line}`).join(', ')}` : ''}`);
       const values = index.valueReferences(symbol.id).filter(use => !this.isTest(index, use.file));
       if (values.length) out.push(`\nPassed as a value: ${this.#list(values.map(use => `${use.file}:${use.line}`), 10)}`);
+      const hidden = hiddenCallers(index, symbol);
+      if (hidden.length) out.push(`\nNot in this list: ${hidden.join('; ')}`);
       if (tests.size) out.push(`\nTests: ${this.#list([...tests].sort((a, b) => b[1] - a[1]).map(([file, count]) => `${file} (${count})`), 8)}`);
+      else out.push(this.#indirectTests(index, symbol));
     }
+    const executed = await this.#executed(index, symbol);
+    if (executed) out.push(executed);
+    if (/^[A-Z][A-Z0-9_]{2,}$/.test(symbol.name)) { const variable = linksOf(index).named('env', symbol.name); if (variable.use.length) out.push(`\n${explainName(index, symbol.name)}`); }
     const linked = linkNotes(index, symbol.file, symbol.startLine - 6, symbol.endLine);
     if (linked.length) out.push(`\nLinked by name: ${this.#list(linked, 10, '\n  ')}`);
     if (CALLABLE_KINDS.has(symbol.kind)) {
@@ -388,7 +407,42 @@ export class CompactTools {
       if (external.size) out.push(`\nLibrary calls: ${this.#list([...external], 15)}`);
       if (unresolved.size) out.push(`\nUnresolved calls: ${this.#list([...unresolved], 10)}`);
     }
-    return out.join('\n');
+    const { git } = index.snapshot;
+    if (git.available && git.head) {
+      const { lines: byLine, commits } = await historyOf(index.snapshot.root, symbol.file, symbol.startLine, symbol.endLine, { dirty: git.dirtyPaths.includes(symbol.file) });
+      if (commits.length) out.push(`\n${byLine ? 'Last changed by' : 'Last commits to the file'}: ${this.#list(commits.slice(0, 3).map(item => `${item.date} ${item.hash} ${cut(item.subject, 110)}${item.why ? ` — ${cut(item.why, 180)}` : ''}`), 3, '\n  ')}`);
+    }
+    return out.filter(Boolean).join('\n');
+  }
+
+  /** Tests that reach a symbol through other code, or through the route or event it answers. */
+  #indirectTests(index, symbol) {
+    const found = new Map();
+    const links = linksOf(index);
+    const requested = owner => { for (const end of links.ends(owner.file)) if (end.line >= owner.startLine - 6 && end.line <= owner.endLine) for (const use of links.testsOf(end)) if (!found.has(use.file)) found.set(use.file, `through ${end.kind === 'http' ? `${end.method ?? ''} ${end.text}`.trim() : `"${end.key}"`}`); };
+    requested(symbol);
+    const seen = new Set([this.callTarget(index, symbol)]);
+    let frontier = [...seen];
+    for (let level = 0; level < 5 && frontier.length && seen.size < 600; level++) {
+      const next = [];
+      for (const id of frontier) for (const site of [...index.incoming(id), ...index.valueReferences(id)]) {
+        if (this.isTest(index, site.file)) { if (!found.has(site.file)) found.set(site.file, `through ${this.label(index, id)}`); continue; }
+        if (site.from && !seen.has(site.from)) { seen.add(site.from); next.push(site.from); const owner = index.symbols.get(site.from); if (owner && owner.kind !== 'module') requested(owner); }
+      }
+      frontier = next;
+    }
+    return found.size ? `\nTests, indirectly: ${this.#list([...found].map(([file, how]) => `${file} (${how})`), 6)}` : '\nTests: none found';
+  }
+
+  /** Which lines the project's last test run executed, where its report is newer than the file. */
+  async #executed(index, symbol) {
+    if (!CALLABLE_KINDS.has(symbol.kind) || !index.snapshot.git.available) return '';
+    const report = await lastCoverage(index.snapshot.root);
+    const modified = Number(index.snapshot.entries.get(symbol.file)?.stat?.split(':')[1] ?? Infinity);
+    const missed = report && report.at >= modified ? report.missed(symbol.file) : null;
+    if (!missed) return '';
+    const own = missed.filter(line => line >= symbol.startLine && line <= symbol.endLine);
+    return `\nLast test run (${report.name}): ${own.length ? `did not execute lines ${own.slice(0, 15).join(', ')}${own.length > 15 ? ` +${own.length - 15}` : ''}` : 'every line executed'}`;
   }
 
   #list(items, max, separator = null) {
@@ -453,9 +507,9 @@ export class CompactTools {
     if (prefix) {
       const files = [...index.fileSymbols.keys()].filter(file => file.startsWith(`${prefix}/`)).sort();
       if (!files.length) {
-        const entry = index.snapshot.entries.get(prefix);
         const similar = [...index.fileSymbols.keys()].filter(file => file.endsWith(`/${prefix.split('/').at(-1)}`)).slice(0, 5);
-        return entry ? `${prefix} is in the repository but its language is not indexed (TypeScript, JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++ are). Read it directly.` : `Nothing indexed at "${prefix}".${similar.length ? ` Did you mean ${similar.join(', ')}?` : ''}`;
+        const inside = [...index.snapshot.entries.keys()].find(file => file.startsWith(`${prefix}/`));
+        return whyNotIndexed(index, prefix) ?? (inside ? `Nothing under ${prefix}/ is indexed. ${whyNotIndexed(index, inside)}` : null) ?? `Nothing indexed at "${prefix}".${similar.length ? ` Did you mean ${similar.join(', ')}?` : ''}`;
       }
       return this.#directory(index, prefix, files);
     }
@@ -512,7 +566,7 @@ export class CompactTools {
     const languages = {};
     for (const symbol of index.symbols.values()) if (symbol.kind === 'module') languages[symbol.language] = (languages[symbol.language] ?? 0) + 1;
     const out = [`${plural(files.length, 'code file')} (${Object.entries(languages).map(([name, count]) => `${name} ${count}`).join(', ')}), ${files.length - production.length} of them tests`];
-    if (!files.length) return 'No TypeScript, JavaScript, Python or Rust files were found here.';
+    if (!files.length) return `No file in an indexed language was found here. ${notIndexed(index)}`;
     const groups = new Map();
     const depth = new Map();
     for (const file of production) {
@@ -527,6 +581,11 @@ export class CompactTools {
     const ranked = [...index.symbols.values()].filter(symbol => CALLABLE_KINDS.has(symbol.kind) && !this.isTest(index, symbol.file))
       .map(symbol => [new Set((index.callsIn.get(symbol.id) ?? []).filter(ref => !this.isTest(index, ref.file)).map(ref => ref.file)).size, symbol]).filter(([count]) => count > 2).sort((a, b) => b[0] - a[0]).slice(0, 12);
     if (ranked.length) out.push(`\nMost depended on (files calling it): ${ranked.map(([count, symbol]) => `${symbol.qualifiedName} ${symbol.file} (${count})`).join('; ')}`);
+    const missing = notIndexed(index);
+    if (missing) out.push(`\n${missing}`);
+    const links = linksOf(index);
+    const lonely = links.routes.use.filter(use => use.sure && use.parts.length > 1 && !links.partners(use).length).length;
+    if (lonely >= 5 && lonely > links.routes.use.filter(use => use.sure).length / 2) out.push(`${lonely} HTTP requests here have no route here. If their server is another checkout, start CausalLoom with --with <its directory> to link them.`);
     return out.join('\n');
   }
 
