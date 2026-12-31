@@ -24,6 +24,22 @@ import { extractPropertyDecls, propertyRefCollector } from './ts-properties.mjs'
 const VERSION = '1.3.0';
 
 const isFunctionInitializer = node => !!node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
+/**
+ * Does a variable's initializer hold functions (a handler map, a registry of
+ * loaders, an array of callbacks)? Reading such a variable can run them, so
+ * its readers are recorded as value uses (2026-12-31). Bounded; does not look
+ * inside the functions it finds.
+ */
+function holdsFunctions(node) {
+  if (!node) return false;
+  let seen = 0;
+  const walk = current => {
+    if (++seen > 2000) return false;
+    if (isFunctionInitializer(current) || ts.isMethodDeclaration(current)) return true;
+    return !!ts.forEachChild(current, child => walk(child) || undefined);
+  };
+  return walk(node);
+}
 const hasModifier = (node, kind) => !!ts.canHaveModifiers?.(node) && (ts.getModifiers(node) ?? []).some(modifier => modifier.kind === kind);
 
 function propertyNameText(name, sourceFile) {
@@ -239,7 +255,7 @@ export function extractSymbols(sourceFile, filePath, language, nodeMap) {
         return;
       } else if (isModuleLevel(node)) {
         const isConst = !!(node.parent.flags & ts.NodeFlags.Const);
-        next = add(node, name, 'variable', container, { fields: { exported, const: isConst, decorators: [] } });
+        next = add(node, name, 'variable', container, { fields: { exported, const: isConst, decorators: [], ...(holdsFunctions(node.initializer) ? { holdsFunctions: true } : {}) } });
         // `export const api = { a() {}, b: () => {} }`: members become symbols.
         if (node.initializer && ts.isObjectLiteralExpression(node.initializer)) {
           for (const property of node.initializer.properties) visit(property, next);
@@ -380,7 +396,7 @@ function calleeDisplay(expression, sourceFile) {
  * Extract call sites and type-hierarchy edges for one file and resolve them
  * with the checker. `ownerOf(node)` returns the innermost symbol id enclosing a node.
  */
-function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode, moduleId, externalLocals, isProjectFile, propertyCollector = null, callableNames = new Set() }) {
+function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode, moduleId, externalLocals, isProjectFile, propertyCollector = null, callableNames = new Set(), holderNames = new Set() }) {
   const calls = [];
   const uses = [];
   const heritage = [];
@@ -464,7 +480,9 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
       if (ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isExportSpecifier(parent) || ts.isExportAssignment(parent) || ts.isNamespaceImport(parent)) return;
       if (ts.isBindingElement(parent) && parent.propertyName === node) return;
       if (ts.isExpressionWithTypeArguments(parent) || ts.isTypeQueryNode(parent) || ts.isQualifiedName(parent) || ts.isLabeledStatement(parent)) return;
-      if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return; // Class.member: the member is the use
+      // Class.member: the member is the use. But `REGISTRY.get(name)` on a variable
+      // that holds functions reads those functions: the variable is the use.
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === node && !holderNames.has(node.text)) return;
     }
     if ((ts.isCallExpression(holder) || ts.isNewExpression(holder)) && holder.expression === outer) return; // recorded as a call
     if (ts.isExpressionWithTypeArguments(holder) || ts.isJsxClosingElement(holder)) return;
@@ -487,6 +505,11 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
       }
       return;
     }
+    // A variable that holds functions (a handler map, a registry of loaders):
+    // reading it is a value use of the variable. declarationTargets calls such
+    // a variable indirect, which is right for a CALL through it and wrong here.
+    const holding = declarations.find(item => ts.isVariableDeclaration(item) && nodeMap.get(item) && holdsFunctions(item.initializer));
+    if (holding) { add(holding, 'ref'); return; }
     const { ids } = declarationTargets(target, nodeMap, isProjectFile);
     if (ids.length !== 1) return;
     const kind = ts.isJsxOpeningLikeElement(holder) && holder.tagName === outer ? 'jsx' : ts.isDecorator(holder) ? 'decorator' : 'ref';
@@ -686,7 +709,9 @@ export const typescriptAdapter = {
     }
     // Names that can be used without a call expression (accessors, components, callbacks).
     const callableNames = new Set();
-    if (paths.length) for (const { symbols } of perFile.values()) for (const symbol of symbols) if (symbol.kind !== 'constructor' && (CALLABLE_KINDS.has(symbol.kind) || symbol.kind === 'class')) callableNames.add(symbol.name);
+    if (paths.length) for (const { symbols } of perFile.values()) for (const symbol of symbols) if (symbol.kind !== 'constructor' && (CALLABLE_KINDS.has(symbol.kind) || symbol.kind === 'class' || (symbol.kind === 'variable' && symbol.holdsFunctions))) callableNames.add(symbol.name);
+    const holderNames = new Set();
+    if (paths.length) for (const { symbols } of perFile.values()) for (const symbol of symbols) if (symbol.kind === 'variable' && symbol.holdsFunctions) holderNames.add(symbol.name);
     // Pass 2: relations for the requested files only.
     const output = new Map();
     for (const filePath of paths) {
@@ -699,7 +724,7 @@ export const typescriptAdapter = {
       const relations = extractRelations(entry.sourceFile, filePath, {
         checker, nodeMap, symbolByNode: entry.symbolByNode,
         moduleId: moduleSymbolId(entry.language, filePath), externalLocals: externalImportLocals(facts.imports),
-        isProjectFile: project.isProjectFile, propertyCollector, callableNames
+        isProjectFile: project.isProjectFile, propertyCollector, callableNames, holderNames
       });
       facts.propertyDecls = extractPropertyDecls(entry.sourceFile, filePath);
       facts.propertyRefs = propertyCollector.refs;

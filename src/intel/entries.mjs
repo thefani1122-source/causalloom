@@ -106,6 +106,9 @@ export function nearestTest(index, id, { maxNodes = 20000 } = {}) {
       ...index.incoming(current).map(site => site.from),
       ...index.valueReferences(current).map(use => use.from),
       ...(index.enclosingRunners?.(current) ?? []).map(run => run.id ?? run.from ?? run),
+      // A member of `const handlers = { a: () => … }` runs when the object is
+      // read (testReach pushes the children of a reached variable).
+      ...(symbol?.container && index.symbols.get(symbol.container)?.kind === 'variable' ? [symbol.container] : []),
     ];
     for (const from of next) if (from && !prev.has(from)) { prev.set(from, current); queue.push(from); }
   }
