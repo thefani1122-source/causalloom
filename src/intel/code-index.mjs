@@ -293,7 +293,8 @@ export class CodeIndex {
       return result;
     };
     for (const symbol of this.symbols.values()) {
-      if (!['class', 'struct', 'impl'].includes(symbol.kind) || !this.supertypes.has(symbol.id)) continue;
+      // `variable`: an object literal typed with an interface (typescript.mjs).
+      if (!['class', 'struct', 'impl', 'variable'].includes(symbol.kind) || !this.supertypes.has(symbol.id)) continue;
       const own = membersByName(symbol.id);
       for (const superId of allSupertypes(symbol.id)) {
         for (const [name, superMember] of membersByName(superId)) {

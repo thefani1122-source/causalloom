@@ -81,6 +81,40 @@ export function routeAround(index, file, line) {
 }
 export const routeName = end => `${end.method ?? 'any'} ${end.text}`;
 
+/**
+ * The test nearest to `id`, walking callers backwards (calls, dispatch through
+ * an interface, value uses and the closures that run on a function's behalf):
+ * `{ file, path }` with `path` from the test's symbol down to `id`, or null.
+ * `testReach` says WHETHER a test reaches a symbol; this says WHICH, so an
+ * answer can say "covered by X" instead of saying nothing (2026-12-31).
+ */
+export function nearestTest(index, id, { maxNodes = 20000 } = {}) {
+  const prev = new Map([[id, null]]);
+  const queue = [id];
+  const files = new Set();
+  let found = null;
+  for (let at = 0; at < queue.length && prev.size < maxNodes; at++) {
+    const current = queue[at];
+    const symbol = index.symbols.get(current);
+    if (current !== id && symbol && isTest(index, symbol.file)) {
+      files.add(symbol.file);
+      if (!found) found = current;
+      if (files.size >= 6) break;
+      continue;
+    }
+    const next = [
+      ...index.incoming(current).map(site => site.from),
+      ...index.valueReferences(current).map(use => use.from),
+      ...(index.enclosingRunners?.(current) ?? []).map(run => run.id ?? run.from ?? run),
+    ];
+    for (const from of next) if (from && !prev.has(from)) { prev.set(from, current); queue.push(from); }
+  }
+  if (!found) return null;
+  const chain = [];
+  for (let step = found; step; step = prev.get(step)) chain.push(step);
+  return { file: index.symbols.get(found).file, path: chain, otherFiles: [...files].filter(file => file !== index.symbols.get(found).file) };
+}
+
 const reachCache = new WeakMap();
 /** Every symbol some test reaches: by calls, by values it passes on, and by the routes it requests. */
 export function testReach(index) {

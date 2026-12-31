@@ -549,6 +549,37 @@ function extractRelations(sourceFile, filePath, { checker, nodeMap, symbolByNode
         }
       }
     }
+    // An object literal given an interface's type implements it, as a class
+    // that says `implements` does: `const store: Store = { save() {} }` and
+    // `{ save() {} } satisfies Store`. Without this a seam's real implementation
+    // read as "0 callers, no test reaches" while production called it through
+    // the interface (Lampcode's postgresBuildStore: BuildStore, 2026-12-31).
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      let init = node.initializer;
+      let typeNode = node.type;
+      for (;;) {
+        if (ts.isParenthesizedExpression(init)) { init = init.expression; continue; }
+        if (ts.isSatisfiesExpression?.(init)) { typeNode = typeNode ?? init.type; init = init.expression; continue; }
+        if (ts.isAsExpression(init) && !(ts.isTypeReferenceNode(init.type) && init.type.typeName.getText(sourceFile) === 'const')) { typeNode = typeNode ?? init.type; init = init.expression; continue; }
+        break;
+      }
+      const from = nodeMap.get(node);
+      if (from && typeNode && ts.isTypeReferenceNode(typeNode) && ts.isObjectLiteralExpression(init)) {
+        const nameNode = ts.isQualifiedName(typeNode.typeName) ? typeNode.typeName.right : typeNode.typeName;
+        const symbol = getTargetSymbol(checker, nameNode);
+        const { ids, declaredSomewhere } = declarationTargets(symbol, nodeMap, isProjectFile);
+        if (ids.length || declaredSomewhere) {
+          heritage.push({
+            from, kind: 'implements', name: typeNode.typeName.getText(sourceFile).slice(0, 120),
+            line: sourceFile.getLineAndCharacterOfPosition(typeNode.getStart(sourceFile)).line + 1,
+            to: ids.length === 1 ? ids[0] : null,
+            ...(ids.length > 1 ? { candidates: ids } : {}),
+            resolution: ids.length === 1 ? RESOLUTION.RESOLVED : ids.length > 1 ? RESOLUTION.AMBIGUOUS : RESOLUTION.EXTERNAL,
+            method: 'typescript-checker-typed-object-literal', evidence: EVIDENCE.STATIC
+          });
+        }
+      }
+    }
     ts.forEachChild(node, visit);
     if (pushed) ownerStack.pop();
   };

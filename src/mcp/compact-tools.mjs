@@ -16,7 +16,7 @@ import { CALLABLE_KINDS, RESOLUTION, TYPE_KINDS } from '../languages/contract.mj
 import { defaultBase, WORKTREE } from '../change/git-revisions.mjs';
 import { hiddenCallers, notIndexed, whyNotIndexed } from '../intel/blind-spots.mjs';
 import { historyOf, lastCoverage, linksOf } from '../intel/links.mjs';
-import { entryFiles, routeAround, routeName, testReach } from '../intel/entries.mjs';
+import { entryFiles, nearestTest, routeAround, routeName, testReach } from '../intel/entries.mjs';
 import { findUnused } from '../intel/unused.mjs';
 import { withoutParameter } from './signature.mjs';
 import { explainName, mentions } from './names.mjs';
@@ -277,6 +277,18 @@ export class CompactTools {
     if (callers) {
       const reach = testReach(index);
       const untested = shown.filter(row => !isTest(row) && row.symbol.kind !== 'module' && !reach.has(row.id));
+      // Say WHICH test reaches it, not only which callers none does: silence
+      // read as "not covered" to a model asking about a function an e2e
+      // drives five levels up (Lampcode's seedNewSandbox, 2026-12-31).
+      if (reach.has(symbol.id)) {
+        const near = nearestTest(index, symbol.id);
+        if (near) {
+          const names = near.path.map(id => index.symbols.get(id)?.qualifiedName ?? '?');
+          const shownPath = names.length > 6 ? [...names.slice(0, 2), '…', ...names.slice(-3)] : names;
+          out.push(`\nReached by a test: ${near.file} (${plural(near.path.length - 1, 'level')}: ${shownPath.join(' → ')})${near.otherFiles.length ? `; also ${near.otherFiles.slice(0, 4).join(', ')}${near.otherFiles.length > 4 ? ' and more' : ''}` : ''}. Whether that test checks this behaviour is for its assertions to say.`);
+          data.reachedBy = { file: near.file, path: names, otherFiles: near.otherFiles };
+        }
+      }
       if (!reach.has(symbol.id) || untested.length) out.push(`\nNo test reaches: ${this.#list([...(reach.has(symbol.id) ? [] : [symbol]), ...untested.map(row => row.symbol)].map(item => `${item.qualifiedName} ${this.at(item)}`), 12)}`);
       const starts = await this.#starts(index, symbol, shown);
       if (starts.length) out.push(`\nServes: ${this.#list(starts, 15)}`);
