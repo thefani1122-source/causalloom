@@ -28,8 +28,10 @@ export function notIndexed(index) {
   for (const [name, count] of [...languages].sort((a, b) => b[1] - a[1]).slice(0, 5)) parts.push(`${plural(count, `${name} file`)}`);
   const lost = (omitted?.files ?? 0) + (omitted?.beyondFileLimit ?? 0);
   if (lost) parts.push(`${plural(lost, 'file')} (symlink or over the size limit)`);
+  if (omitted?.excluded) parts.push(`${plural(omitted.excluded, 'file')} excluded by .causalloom.json`);
   if (components) parts.push(`calls inside ${plural(components, 'Vue or Svelte component')} (searched as text only)`);
-  return parts.length ? `Not in the index: ${parts.join('; ')}. Files git ignores are not looked at.` : '';
+  const problem = omitted?.configProblem ? `${omitted.configProblem}. ` : '';
+  return problem + (parts.length ? `Not in the index: ${parts.join('; ')}. Files git ignores are not looked at.` : '');
 }
 function topFolder(file) { const match = /^((?:[^/]+\/)*?(?:dist|build|out|target|coverage|\.next|node_modules|vendor|vendored|third[_-]party|bower_components|external)\/)/i.exec(file); return match?.[1] ?? file; }
 

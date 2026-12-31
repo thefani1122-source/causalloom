@@ -217,8 +217,8 @@ test('every MCP tool description says when to use it, what it returns, its uncer
   const { CONCERNS } = await import('../src/investigate/concerns.mjs');
   await withServer(async server => {
     const { result } = await server.request('tools/list', {});
-    assert.equal(result.tools.length, 21, 'four compact tools and seventeen review tools');
-    for (const tool of result.tools.slice(4)) {
+    assert.equal(result.tools.length, 22, 'five compact tools and seventeen review tools');
+    for (const tool of result.tools.slice(5)) {
       for (const part of ['Use when:', 'Returns:', 'Uncertainty:', 'Next:']) assert.ok(tool.description.includes(part), `${tool.name} lacks "${part}"`);
       assert.ok(tool.description.length < 1500, `${tool.name} description is ${tool.description.length} chars`);
     }

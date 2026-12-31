@@ -109,7 +109,7 @@ function connect(args, env = {}) {
   };
 }
 
-test('the MCP server serves four small tools by default, as text, and negotiates old protocol versions', async () => {
+test('the MCP server serves five small tools by default, as text, and negotiates old protocol versions', async () => {
   const root = await repository();
   const cache = await mkdtemp(path.join(os.tmpdir(), 'compact-cache-'));
   const server = connect(['${CLAUDE_PROJECT_DIR}'], { CLAUDE_PROJECT_DIR: root, CAUSALLOOM_CACHE_DIR: cache });
@@ -118,7 +118,7 @@ test('the MCP server serves four small tools by default, as text, and negotiates
     assert.equal(init.result.protocolVersion, '2024-11-05');
     assert.ok(init.result.instructions.length < 1200);
     const { result: { tools } } = await server.request('tools/list', {});
-    assert.deepEqual(tools.map(item => item.name), ['outline', 'explain', 'trace', 'review']);
+    assert.deepEqual(tools.map(item => item.name), ['outline', 'explain', 'trace', 'unused', 'review']);
     assert.ok(JSON.stringify(tools).length < 5000, `tool definitions stay small: ${JSON.stringify(tools).length}`);
     const { result } = await server.request('tools/call', { name: 'trace', arguments: { symbol: 'MemoryStore.save' } });
     assert.equal(result.isError, false);

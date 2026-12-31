@@ -1,5 +1,5 @@
 /**
- * The default agent surface: four tools that answer in compact text.
+ * The default agent surface: five tools that answer in compact text.
  *
  *   outline   where things are: repository, directory, file, or search by words
  *   explain   everything needed to understand one symbol, in one call
@@ -16,6 +16,9 @@ import { CALLABLE_KINDS, RESOLUTION, TYPE_KINDS } from '../languages/contract.mj
 import { defaultBase, WORKTREE } from '../change/git-revisions.mjs';
 import { hiddenCallers, notIndexed, whyNotIndexed } from '../intel/blind-spots.mjs';
 import { historyOf, lastCoverage, linksOf } from '../intel/links.mjs';
+import { entryFiles, routeAround, routeName, testReach } from '../intel/entries.mjs';
+import { findUnused } from '../intel/unused.mjs';
+import { withoutParameter } from './signature.mjs';
 import { explainName, mentions } from './names.mjs';
 import { linkNotes } from '../notes/notes.mjs';
 import { reviewDossier } from '../change/dossier.mjs';
@@ -31,23 +34,28 @@ const tool = (name, title, description, properties, required = []) => ({
 const SYMBOL = 'Class.method, function name, path/file.ts:name, or path/file.ts:line.';
 
 export const COMPACT_TOOLS = [
-  tool('outline', 'Map the code', 'Find where code lives. No arguments: map of the repository. `path` to a directory: its files and exported symbols; to a file: every symbol with signature and line. `query`: rank symbols by the words you know (name parts, concept, file name). Cheaper than listing and opening files.', {
+  tool('outline', 'Map the code', 'Find where code lives. No arguments: map of the repository. `path` to a directory: its files and exported symbols; to a file: every symbol with signature and line. `query`: rank symbols by the words you know (name parts, concept, file name).', {
     path: string('Directory or file, relative to the repository.'),
     query: string('Words to search in symbol names, paths and signatures, e.g. "retry backoff".')
   }),
-  tool('explain', 'Explain a symbol', 'Understand one function, method or class in a single call: source, signature, who calls it, what it calls, what it implements or overrides, tests that reach it, and the last commits that changed it. Also takes a name that is no symbol: an environment variable, table, table.column, event name or route ("POST /api/orders/:id") - who defines it and who uses it. Use instead of opening the file and grepping for usages.', {
+  tool('explain', 'Explain a symbol', 'One function, method or class in a single call: source, signature, who calls it, what it calls, what it implements or overrides, tests that reach it, and the last commits that changed it. Also takes a name that is no symbol: an environment variable, table, table.column, event name or route ("POST /api/orders/:id") - who defines it and who uses it.', {
     symbol: string(SYMBOL),
     source: { type: 'boolean', description: 'Include the source (default true).' }
   }, ['symbol']),
-  tool('trace', 'Trace calls', 'Follow calls across files, resolved by type rather than by name, so same-named methods are not mixed up. direction "callers" (default): every function that reaches the symbol up to `depth` levels - use before changing or renaming it. "callees": everything it reaches. `to`: the call path from `symbol` to that symbol. One call replaces repeated grep-and-read rounds.', {
+  tool('trace', 'Trace calls', 'Follow calls across files, resolved by type, not name. direction "callers" (default): every function that reaches the symbol up to `depth` levels, which no test reaches, and the routes and commands they serve - use before changing it. "callees": everything it reaches. `to`: the call path from `symbol` to that symbol.', {
     symbol: string(SYMBOL),
     direction: { type: 'string', enum: ['callers', 'callees'], description: 'Default callers.' },
     depth: { type: 'integer', minimum: 1, maximum: 8, description: 'Levels to follow (default 1).' },
     to: string(`Find how \`symbol\` reaches this symbol. ${SYMBOL}`),
+    without: string('A parameter of `symbol`: list the call sites that pass it.'),
     path: string('Only list results under this path.'),
     tests: { type: 'boolean', description: 'List test code too (default false: only counted).' }
   }, ['symbol']),
-  tool('review', 'Review a change', 'Start every code review, and every check of your own finished change, here. One call returns each changed function in full with the change marked, the conditions it removed, the actual lines that call it, parallel implementations that were not changed, and CHECK notes where the change departs from the rest of the repository. Replaces git diff plus opening the files. Default: everything on this branch, committed or not, against the default branch.', {
+  tool('unused', 'Find unused code', 'Find code to remove: functions, classes, types and methods nothing refers to, exports only tests use, and files nothing imports. Marks findings something it cannot follow may still reach.', {
+    path: string('Only this file or directory.'),
+    all: { type: 'boolean', description: 'No limit, and exports only their own file uses (default false).' }
+  }),
+  tool('review', 'Review a change', 'Start every code review, and every check of your own change, here. Returns each changed function in full with the change marked, the conditions it removed, the actual lines that call it, parallel implementations that were not changed, and CHECK notes where the change departs from the rest of the repository. Default: everything on this branch, committed or not, against the default branch.', {
     base: string('Base revision, e.g. main or HEAD~1 (default: the default branch; the last commit when there is nothing beyond it).'),
     head: string('Head revision (default: working tree).'),
     path: string('Only this file or directory.'),
@@ -56,7 +64,7 @@ export const COMPACT_TOOLS = [
 ];
 export const COMPACT_TOOL_NAMES = new Set(COMPACT_TOOLS.map(item => item.name));
 
-export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a type-aware index of this repository (TypeScript/JavaScript through the TypeScript compiler; Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++ through type inference). Use trace for who calls / what is affected / how does A reach B, explain to understand a symbol, outline to find code, review to review a diff or check a finished change. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep; calls it could not resolve are listed as such, check those. explain, outline of a file and review also name what is linked by a string rather than a call: routes and the code that requests them, tables and queries, events and handlers; these are found by pattern, so a missing link proves nothing. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
+export const COMPACT_INSTRUCTIONS = 'CausalLoom answers code-structure questions from a type-aware index of this repository (TypeScript/JavaScript through the TypeScript compiler; Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, C and C++ through type inference). Use trace for who calls / what is affected / which tests, routes and commands it reaches / which calls pass a parameter / how does A reach B, explain to understand a symbol, outline to find code, unused before removing code, review to review a diff or check a finished change. Results already follow imports, inheritance, closures and re-exports, so there is no need to repeat them with grep; calls it could not resolve are listed as such, check those. explain, outline of a file and review also name what is linked by a string rather than a call: routes and the code that requests them, tables and queries, events and handlers; these are found by pattern, so a missing link proves nothing. Use text search for strings, comments, config and other languages. "?" marks a call that depends on runtime dispatch.';
 
 const MAX_ROWS = 220;
 const MAX_SOURCE_LINES = 220;
@@ -94,13 +102,14 @@ class SymbolChoice extends Error {}
 export class CompactTools {
   constructor(engine) { this.engine = engine; }
 
-  async call(name, args, { signal } = {}) {
+  /** `data`, when given, receives the answer as plain objects. */
+  async call(name, args, { signal, data } = {}) {
     if (name === 'review') return this.review(args);
     if (name === 'changes') return this.changes(args);
     const index = await this.engine.refresh({ signal });
     // A route, or a variable, column or event that is not a symbol as well.
     if (args.symbol && /^(?:[A-Z]+\s+)?\/\S/.test(args.symbol.trim())) { const found = explainName(index, args.symbol); if (found) return found; }
-    try { return await this[name](index, args); }
+    try { return await this[name](index, args, data); }
     catch (error) {
       if (!(error instanceof SymbolChoice)) throw error;
       if (!error.unknown) return error.message;
@@ -207,8 +216,15 @@ export class CompactTools {
 
   // -- trace ----------------------------------------------------------------
 
-  trace(index, { symbol: text, direction = 'callers', depth = 1, to, path: prefix, tests = false }) {
+  async trace(index, { symbol: text, direction = 'callers', depth = 1, to, without, path: prefix, tests = false }, data = {}) {
     const symbol = this.resolve(index, text);
+    if (without) {
+      const related = [...(index.superMembers.get(symbol.id) ?? []), ...(index.implementations.get(symbol.id) ?? []), ...(index.overrides.get(symbol.id) ?? [])];
+      const preview = withoutParameter(index, symbol, without.trim(), index.incoming(this.callTarget(index, symbol)).filter(site => site.line), { implementations: related.map(id => `${this.label(index, id)} ${this.at(index.symbols.get(id))}`), values: index.valueReferences(symbol.id) });
+      Object.assign(data, preview.data);
+      const unknown = this.unresolvedNamesakes(index, symbol);
+      return `${preview.text}${unknown.length ? `\n${plural(unknown.length, 'call')} to a "${symbol.name}" on a value of unknown type: ${unknown.slice(0, 8).map(site => `${site.file}:${site.line}`).join(', ')}` : ''}`;
+    }
     if (to) return this.route(index, symbol, this.resolve(index, to));
     const start = this.callTarget(index, symbol);
     const callers = direction === 'callers';
@@ -222,7 +238,9 @@ export class CompactTools {
       const next = [];
       for (const id of frontier) {
         const parent = reached.get(id);
-        for (const site of callers ? index.incoming(id) : index.outgoing(id)) {
+        // Handed over as a value (a callback, a handler): whoever does that decides whether it runs.
+        const handed = callers ? index.valueReferences(id).filter(use => use.from !== id).map(use => ({ ...use, resolution: RESOLUTION.POSSIBLE, value: true })) : [];
+        for (const site of callers ? [...index.incoming(id), ...handed] : index.outgoing(id)) {
           const other = callers ? site.from : site.to;
           if (!other) { const kind = site.resolution === RESOLUTION.EXTERNAL ? 'external' : 'unresolved'; if (level === 1) { if (!outside.has(kind)) outside.set(kind, new Map()); const names = outside.get(kind); const name = cut(site.callee.replace(/\s+/g, ' '), 48); names.set(name, [...(names.get(name) ?? []), site.line]); } continue; }
           const certain = parent.certain && site.resolution === RESOLUTION.RESOLVED;
@@ -235,7 +253,7 @@ export class CompactTools {
           const seen = this.visible(index, other);
           if (seen.id === start || (callers && other === start)) continue;
           const row = rows.get(seen.id);
-          const place = callers ? { line: site.line, inside: seen.inside } : { line: site.line, inside: site.inside };
+          const place = callers ? { line: site.line, inside: seen.inside, value: site.value } : { line: site.line, inside: site.inside };
           const via = this.visible(index, id).id;
           if (!row) rows.set(seen.id, { depth: level, certain, via, places: [place], kind: site.kind });
           else if (row.depth === level) { row.certain ||= certain; if (row.via === via) row.places.push(place); }
@@ -257,8 +275,12 @@ export class CompactTools {
     out.push(`${plural(shown.length, noun)}${depth > 1 ? ` within ${depth} levels (${levels.map((count, i) => `L${i + 1}: ${count}`).join(', ')})` : callers ? `, ${plural(sites, 'call site')}` : ''}${prefix ? ` under ${prefix} (${hiddenByPath} in all)` : ''}${!tests && testRows.length ? `; plus ${testRows.length} in ${plural(new Set(testRows.map(row => row.symbol.file)).size, 'test file')} (tests: true lists them)` : ''}`);
     this.#rows(index, shown, { callers, depth, start, out });
     if (callers) {
-      const values = index.valueReferences(symbol.id).filter(use => tests || !this.isTest(index, use.file));
-      if (values.length) out.push(`\nPassed as a value (called from elsewhere): ${values.slice(0, 12).map(use => `${use.file}:${use.line} in ${this.label(index, use.from)}`).join('; ')}${values.length > 12 ? ` +${values.length - 12}` : ''}`);
+      const reach = testReach(index);
+      const untested = shown.filter(row => !isTest(row) && row.symbol.kind !== 'module' && !reach.has(row.id));
+      if (!reach.has(symbol.id) || untested.length) out.push(`\nNo test reaches: ${this.#list([...(reach.has(symbol.id) ? [] : [symbol]), ...untested.map(row => row.symbol)].map(item => `${item.qualifiedName} ${this.at(item)}`), 12)}`);
+      const starts = await this.#starts(index, symbol, shown);
+      if (starts.length) out.push(`\nServes: ${this.#list(starts, 15)}`);
+      Object.assign(data, { untested: [...(reach.has(symbol.id) ? [] : [symbol]), ...untested.map(row => row.symbol)].map(item => ({ name: item.qualifiedName, file: item.file, line: item.startLine })), serves: starts });
       const implementers = [...(index.implementations.get(symbol.id) ?? []), ...(index.overrides.get(symbol.id) ?? [])];
       if (implementers.length) out.push(`\nImplemented or overridden by: ${implementers.slice(0, 12).map(id => `${this.label(index, id)} ${this.at(index.symbols.get(id))}`).join('; ')}${implementers.length > 12 ? ` +${implementers.length - 12}` : ''}`);
       const unknown = this.unresolvedNamesakes(index, symbol);
@@ -275,7 +297,9 @@ export class CompactTools {
     } else {
       for (const [kind, names] of outside) { const list = [...names]; out.push(`\n${kind === 'external' ? 'Library calls' : 'Unresolved'}: ${list.slice(0, 25).map(([name, lines]) => (kind === 'external' ? name : `${name} ${lineList(lines, 3)}`)).join(', ')}${list.length > 25 ? ` +${list.length - 25}` : ''}`); }
     }
-    if (shown.some(row => !row.certain)) out.push('? = through an interface or base method; which implementation runs depends on the object.');
+    if (shown.some(row => !row.certain)) out.push('? = not certain: through an interface or base method, or handed over as a value ("as value").');
+    const describe = row => ({ name: this.label(index, row.id), file: row.symbol.file, line: row.symbol.startLine, depth: row.depth, certain: row.certain, via: this.label(index, row.via), sites: [...new Set(row.places.map(place => place.line))] });
+    Object.assign(data, { symbol: { name: symbol.qualifiedName, kind: symbol.kind, file: symbol.file, line: symbol.startLine }, direction, depth, [callers ? 'callers' : 'callees']: shown.map(describe), tests: [...new Set(testRows.map(row => row.symbol.file))] });
     return out.join('\n');
   }
 
@@ -290,7 +314,7 @@ export class CompactTools {
       const where = callers ? lineList(row.places.map(place => place.line)) : `:${row.symbol.startLine}`;
       const via = row.via !== start ? `${callers ? ' → ' : ' ← '}${this.label(index, row.via)}` : callers ? '' : `  called ${lineList(row.places.map(place => place.line), 4)}`;
       const how = { get: ' (reads)', set: ' (assigns)', jsx: ' (renders)', decorator: ' (decorator)' }[row.kind] ?? '';
-      out.push(`  ${depth > 1 ? `L${row.depth} ` : ''}${row.certain ? '' : '?'}${name} ${where}${how}${callers && inside.length ? ` (in ${inside.slice(0, 2).join(', ')})` : ''}${via}`);
+      out.push(`  ${depth > 1 ? `L${row.depth} ` : ''}${row.certain ? '' : '?'}${name} ${where}${how}${callers && row.places.every(place => place.value) ? ' (as value)' : ''}${callers && inside.length ? ` (in ${inside.slice(0, 2).join(', ')})` : ''}${via}`);
     }
     if (listed.length < rows.length) {
       const rest = rows.filter(row => !listed.includes(row));
@@ -336,9 +360,10 @@ export class CompactTools {
 
   // -- explain --------------------------------------------------------------
 
-  async explain(index, { symbol: text, source = true }) {
+  async explain(index, { symbol: text, source = true }, data = {}) {
     const symbol = this.resolve(index, text);
     if (symbol.kind === 'module') return this.outline(index, { path: symbol.file });
+    await this.trace(index, { symbol: text }, data);
     const out = [];
     const container = index.symbols.get(symbol.container);
     out.push(`${symbol.qualifiedName} — ${symbol.exported ? 'exported ' : ''}${symbol.async ? 'async ' : ''}${symbol.kind}${container && container.kind !== 'module' ? ` of ${container.kind} ${container.name}` : ''}, ${symbol.file}:${symbol.startLine}-${symbol.endLine}`);
@@ -453,6 +478,54 @@ export class CompactTools {
 
   members(index, members) {
     return members.filter(item => item.kind !== 'impl').map(item => `  ${item.startLine}  ${item.kind === 'field' || item.kind === 'variable' ? '' : `${item.kind} `}${brief(item, 130)}`).join('\n') || '  (no members)';
+  }
+
+  // -- unused ----
+  async unused(index, { path: prefix, all = false }, data = {}) {
+    const clean = prefix?.trim().replace(/^\.\/|\/$/g, '') || undefined;
+    const found = await findUnused(index, { path: clean === '.' ? undefined : clean });
+    Object.assign(data, found);
+    const max = all ? 400 : 40;
+    const list = (title, rows, format) => {
+      if (!rows.length) return [];
+      const lines = [`\n${title} (${rows.length}):`];
+      let file = null;
+      for (const row of rows.slice(0, max)) {
+        if (row.name && row.file !== file) { file = row.file; lines.push(`  ${file}`); }
+        lines.push(format(row));
+      }
+      if (rows.length > max) lines.push(`  +${rows.length - max} more${all ? '' : '. Pass path, or all: true'}`);
+      return lines;
+    };
+    const item = row => `    :${row.line} ${row.name} (${row.kind}${row.exported ? ', exported' : ''})${row.onlyUsedBy ? ` - only used by ${row.onlyUsedBy.join(', ')}, ${row.confidence === 'resolved' ? 'unused as well' : 'which may be unused'}` : ''}${row.why ? ` - ${row.why}` : ''}${row.tests?.length ? ` - ${row.tests[0]}` : ''}`;
+    const files = row => `  ${row.file}${row.tests ? ` - only ${plural(row.tests, 'test file')}` : ''}${row.why ? ` - ${row.why}` : ''}`;
+    const sure = rows => rows.filter(row => row.confidence === 'resolved');
+    const maybe = rows => rows.filter(row => row.confidence !== 'resolved');
+    const out = [`${plural(found.checked.symbols, 'symbol')} checked${clean ? ` under ${clean}` : ''}; references searched in ${plural(found.checked.files, 'code file')}.`,
+      ...list('No reference', sure(found.none), item), ...list('Files nothing imports', sure(found.files), files), ...list('Only tests use', sure(found.testsOnly), item),
+      ...list('Maybe unused: something the index cannot follow may reach it', [...maybe(found.none), ...maybe(found.testsOnly)], item), ...list('Files that only a computed import may load', maybe(found.files), files)];
+    if (all) out.push(...list('Used only in their own file: alive, the export is not needed', found.ownFile, item));
+    else if (found.ownFile.length) out.push(`\n${plural(found.ownFile.length, 'export')} used only in ${found.ownFile.length === 1 ? 'its' : 'their'} own file: alive, only the \`export\` is not needed. all: true lists them.`);
+    if (out.length === 1) out.push('Nothing unused found.');
+    const missing = notIndexed(index);
+    out.push(`\nUse from outside this repository is not visible here.${missing ? ` ${missing}` : ''}`);
+    return out.join('\n');
+  }
+
+  /** Routes, commands and program entries among what was reached. */
+  async #starts(index, symbol, rows) {
+    const out = new Set();
+    const entries = await entryFiles(index);
+    const near = (file, line) => { const end = routeAround(index, file, line); if (end) out.add(`${routeName(end)} (${file}:${end.line})`); return Boolean(end); };
+    for (const row of [{ symbol, id: symbol.id, places: [] }, ...rows]) {
+      const { file, startLine, kind } = row.symbol;
+      const reason = entries.get(file);
+      let found = false;
+      for (const place of row.places) found = near(file, place.line) || found;
+      if (kind !== 'module') { for (const use of index.valueReferences(row.id)) found = near(use.file, use.line) || found; found = near(file, startLine) || found; }
+      if (!found && reason && (kind === 'module' || /convention|file route/.test(reason)) && !this.isTest(index, file)) out.add(`${file} (${reason})`);
+    }
+    return [...out];
   }
 
   // -- outline --------------------------------------------------------------
